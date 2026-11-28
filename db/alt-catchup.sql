@@ -32,3 +32,8 @@ create table if not exists llm_usage (
   output_tokens bigint not null default 0,
   primary key (day, source, model)
 );
+
+-- 📍 113: reference photos for the local spots (up to 4 each).
+alter table velo_files drop constraint if exists velo_files_kind_check;
+alter table velo_files add constraint velo_files_kind_check check (kind in ('file', 'face', 'portrait', 'media', 'bio', 'picame', 'place'));
+alter table users add column if not exists place_photos jsonb not null default '{}'::jsonb;

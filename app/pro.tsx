@@ -3,7 +3,7 @@
 // phone (verified by a text code, so Velo knows it's you), contacts, and the
 // Facebook Page Velo can post to.
 import { useEffect, useState } from "react";
-import { api, data } from "./lib/api";
+import { api, data, uploadPlacePhoto } from "./lib/api";
 import { confirmAsk } from "./lib/dialog";
 import { formatPhone, contactProblem } from "./lib/contact";
 
@@ -565,6 +565,78 @@ export function UsageCard() {
 }
 
 type CommentGroup = { key: string; label: string; about: string; lines: string[] };
+
+type SpotPhotos = { id: string; name: string; emoji: string; photos: { id: string; url: string; thumb_url: string | null }[] };
+
+/** 📍 Settings → Admin → Place photos: up to 4 reference photos for each local spot (front of the
+ *  building, the inside…). When a picture is set at that spot they're used so it looks like the place. */
+export function PlacesCard() {
+  const [open, setOpen] = useState(false);
+  const [places, setPlaces] = useState<SpotPhotos[] | null>(null);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!open || places) return;
+    data<{ places: SpotPhotos[] }>("places.get").then(r => setPlaces(r.places || [])).catch(() => setPlaces([]));
+  }, [open, places]);
+  const add = async (placeId: string, files: FileList | null) => {
+    if (!files?.length || busy) return;
+    setErr(""); setBusy(placeId);
+    try {
+      const have = places?.find(p => p.id === placeId)?.photos.length || 0;
+      for (const f of Array.from(files).slice(0, Math.max(0, 4 - have))) await uploadPlacePhoto(f, placeId);
+      setPlaces((await data<{ places: SpotPhotos[] }>("places.get")).places || []);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Upload didn't go through."); }
+    setBusy("");
+  };
+  const remove = async (placeId: string, fileId: string) => {
+    if (busy || !(await confirmAsk("Remove this photo? Are you sure?"))) return;
+    setBusy(placeId); setErr("");
+    try { setPlaces((await data<{ places: SpotPhotos[] }>("places.remove", { placeId, fileId })).places || []); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't remove it."); }
+    setBusy("");
+  };
+  return (
+    <div className="card" data-testid="place-photos">
+      <button onClick={() => setOpen(o => !o)} style={{ all: "unset", cursor: "pointer", display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between" }}>
+        <span>
+          <span style={{ fontWeight: 700 }}>📍 Place photos</span>
+          <span className="muted" style={{ fontSize: 13, display: "block", margin: "2px 0 0" }}>Up to 4 reference photos for each spot — the front, the inside — so pictures there look like the real place.</span>
+        </span>
+        <span aria-hidden style={{ marginLeft: 10 }}>{open ? "▾" : "▸"}</span>
+      </button>
+      {open && (places === null ? <div className="muted" style={{ marginTop: 12, fontSize: 13 }}>Loading…</div> : (
+        <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 12 }}>
+          {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
+          {places.map(p => (
+            <div key={p.id} data-testid={`place-${p.id}`} style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontWeight: 700, fontSize: 14 }}>{p.emoji} {p.name}</span>
+                <span className="muted" style={{ fontSize: 12 }}>{p.photos.length} of 4</span>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+                {p.photos.map(ph => (
+                  <div key={ph.id} style={{ position: "relative", aspectRatio: "1", borderRadius: 8, overflow: "hidden", background: "var(--surface2)" }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={ph.thumb_url || ph.url} alt={`${p.name} reference`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    <button onClick={() => void remove(p.id, ph.id)} aria-label="Remove photo" disabled={!!busy}
+                      style={{ position: "absolute", top: 2, right: 2, width: 22, height: 22, borderRadius: 999, border: "none", background: "rgba(0,0,0,0.65)", color: "#fff", cursor: "pointer", fontSize: 12, padding: 0 }}>✕</button>
+                  </div>
+                ))}
+                {p.photos.length < 4 && (
+                  <label style={{ aspectRatio: "1", borderRadius: 8, border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", cursor: busy ? "default" : "pointer", fontSize: 22, opacity: busy ? 0.5 : 1 }}>
+                    {busy === p.id ? "…" : "＋"}
+                    <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden disabled={!!busy} onChange={e => { void add(p.id, e.target.files); e.target.value = ""; }} />
+                  </label>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** 💬 Settings → Admin → Picagram comments: every line a stranger might leave, by group, and the
  *  ones you have added yourself. Yours go in the same hat as the built-in ones. */

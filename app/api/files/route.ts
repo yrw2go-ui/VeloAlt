@@ -9,6 +9,8 @@ import { thumbOf, saveImageItem } from "../../lib/media";
 import { isAdmin, getCharacter } from "../../lib/characters";
 import { describePhoto } from "../../lib/bio";
 import { scrub } from "../../lib/secrets";
+import { placeById } from "../../lib/places";
+import { placePhotoMap, addPlacePhoto, PLACE_PHOTO_MAX } from "../../lib/placePhotos";
 
 /** 🔒 Re-saves a photo without its hidden data (GPS location, camera, date…), upright, same format. */
 async function cleanImage(buf: Buffer, type: string): Promise<Buffer> {
@@ -30,7 +32,7 @@ export async function POST(req: NextRequest) {
     const form = await req.formData().catch(() => null);
     const file = form?.get("file");
     const p0 = String(form?.get("purpose") || "");
-    const purpose = p0 === "face" ? "face" : p0 === "bio" ? "bio" : p0 === "character" ? "character" : p0 === "pica" ? "pica" : p0 === "picame" ? "picame" : "chat";
+    const purpose = p0 === "face" ? "face" : p0 === "bio" ? "bio" : p0 === "character" ? "character" : p0 === "pica" ? "pica" : p0 === "picame" ? "picame" : p0 === "place" ? "place" : "chat";
     if (!(file instanceof File)) return NextResponse.json({ error: "Choose a file." }, { status: 400 });
     const type = (file.type || "").toLowerCase();
     const allowed = purpose === "chat" ? [...IMAGE_TYPES, ...DOC_TYPES] : IMAGE_TYPES;
@@ -75,6 +77,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ mediaId: item.mediaId, url: item.url });
     }
 
+    // 📍 A reference photo for one of the local spots: up to 4 each.
+    let placeId = "";
+    if (purpose === "place") {
+      placeId = placeById(form?.get("placeId"))?.id || "";
+      if (!placeId) return NextResponse.json({ error: "Pick a place first." }, { status: 400 });
+      if (((await placePhotoMap(c.userId))[placeId] || []).length >= PLACE_PHOTO_MAX) return NextResponse.json({ error: `That place already has ${PLACE_PHOTO_MAX} photos — remove one first.` }, { status: 400 });
+    }
     const name = (file.name || "file").replace(/[^\w.\- ]+/g, "_").slice(-120) || "file";
     // Folder names are random, never the person's id or email; Blob adds a random suffix too.
     let body: Buffer = Buffer.from(await file.arrayBuffer());
@@ -92,6 +101,10 @@ export async function POST(req: NextRequest) {
       values (${c.userId}, ${purpose === "chat" ? "file" : purpose}, ${blob.url}, ${blob.pathname}, ${name}, ${type}, ${body.length}, ${thumbUrl})
       returning id, url, thumb_url, name, content_type, size, kind`;
 
+    if (purpose === "place") {
+      await addPlacePhoto(c.userId, placeId, String(row.id));
+      return NextResponse.json({ file: row });
+    }
     if (purpose === "picame") {
       // 👤 Your Picagram picture: one at a time, and it replaces the last one.
       const old = await sql()`select id from velo_files where user_id = ${c.userId} and kind = 'picame' and id <> ${row.id}`;
