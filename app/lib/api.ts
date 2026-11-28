@@ -64,6 +64,19 @@ export async function uploadFile(file: File, purpose: "chat" | "face" | "bio" | 
   return out.file as SavedFile;
 }
 
+/** 📍 A reference photo for one of the local spots (up to 4 each). */
+export async function uploadPlacePhoto(file: File, placeId: string): Promise<SavedFile> {
+  const form = new FormData();
+  form.set("file", await shrink(file));
+  form.set("purpose", "place");
+  form.set("placeId", placeId);
+  const res = await fetch("/api/files", { method: "POST", body: form });
+  const out = await res.json().catch(() => ({}));
+  if (res.status === 401) window.dispatchEvent(new Event("velo:signed-out"));
+  if (!res.ok) throw new Error(out.error || "Upload didn't go through.");
+  return out.file as SavedFile;
+}
+
 /** 👩 A picture for a Picagram account you're making (her headshot, or a full shot to post from). */
 export async function uploadPicaPicture(file: File, about = ""): Promise<{ mediaId: string; url: string; note?: string }> {
   const form = new FormData();

@@ -8,6 +8,7 @@
 // and explicit only when that character's switch is on. References are a fictional
 // character's portrait or Velo's own preset faces — never a photo someone uploaded,
 // and never the person they're talking with.
+import { placeRefsFor } from "./placePhotos";
 import type Anthropic from "@anthropic-ai/sdk";
 // Supabase Storage (replaces Vercel Blob)
 import sharp from "sharp";
@@ -260,6 +261,11 @@ export async function startMedia(userId: string, input: unknown, ctx: { characte
   const meRefs = withMe && !people ? ctx.refs.slice(0, o ? 2 : prev ? 3 : 4) : [];
   const refs = people ? groupRefs : [...(prev ? [String(prev.url)] : []), ...oRefs, ...meRefs];
   const ref = refs[0] || null;
+  // 📍 A spot they've given photos of (front of the building, the inside): its photos fill any free reference slots,
+  // so the picture looks like the real place. Not for raw (exactly as written) or video.
+  const spot = kind === "image" && !ctx.raw ? await placeRefsFor(userId, desc).catch(() => null) : null;
+  const placeRefs = spot ? spot.urls.slice(0, Math.max(0, 4 - refs.length)) : [];
+  const placeNote = spot && placeRefs.length ? `Reference image${placeRefs.length > 1 ? `s ${refs.length + 1}–${refs.length + placeRefs.length} show` : ` ${refs.length + 1} shows`} ${spot.place.name}; keep the setting looking like it. ` : "";
   let at = 0;
   const groupSubject = people ? `${people.length} people in this picture: ${people.map(p => p.name).join(", ")}. ` + people.map((p, i) => {
     const n = Math.min(per[i].length, Math.max(0, 4 - at)); const from = at + 1; at += n;
@@ -284,12 +290,12 @@ export async function startMedia(userId: string, input: unknown, ctx: { characte
   const outfit = refs.length && !prev ? `${fill(w.outfit, {})} ` : "";
   // ✍️ Raw means raw: the words go to the picture service exactly as written, with nothing put in
   // front of them — the same for a picture of the two of you as for a peek.
-  const prompt = ctx.raw ? desc : `${subject}${desc}. ${outfit}${framing}${withMe && !o && !people && ctx.mood ? `${ctx.mood} ` : ""}${style}, ${kind === "image" ? w.tail_image : w.tail_video}.`.slice(0, 1500);
+  const prompt = ctx.raw ? desc : `${subject}${placeNote}${desc}. ${outfit}${framing}${withMe && !o && !people && ctx.mood ? `${ctx.mood} ` : ""}${style}, ${kind === "image" ? w.tail_image : w.tail_video}.`.slice(0, 1500);
   // 🖼️ The Seedream they picked in Settings (or one they added there); videos keep their own picker.
   const model = kind === "image"
-    ? imageModelFor(u?.image_model, u?.image_models, !!ref).model
+    ? imageModelFor(u?.image_model, u?.image_models, !!ref || placeRefs.length > 0).model
     : videoModel(String(u?.video_model || DEFAULT_VIDEO_MODEL), !!ref);
-  const sendRefs = kind === "image" ? refs : ref ? [ref] : [];
+  const sendRefs = kind === "image" ? [...refs, ...placeRefs] : ref ? [ref] : [];
   // 🙋 Who is in it, for the galleries: "me" is this picture's subject, "me+…" means you are in it
   // as well, and `mine` is how the ones built from your own photos say so.
   const who = ctx.mine ? (people || o ? "me+them" : "me") : people ? null : o ? (withMe ? `me+${o.name}` : o.name) : withMe ? "me" : "none";

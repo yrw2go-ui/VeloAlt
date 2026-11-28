@@ -23,7 +23,7 @@ import CheckinsCard from "./notify";
 import Today from "./today";
 import Memory from "./memory";
 import { timeZone } from "./lib/tz";
-import ProCard, { AdminCard, PauseCard, GiftsAdminCard, BrainCard, PersonalityCard, ReplyLengthCard, PictureCard, VideoCard, WordingCard, CommentsCard, UsageCard, type Profile } from "./pro";
+import ProCard, { AdminCard, PauseCard, GiftsAdminCard, BrainCard, PersonalityCard, ReplyLengthCard, PictureCard, VideoCard, WordingCard, CommentsCard, PlacesCard, UsageCard, type Profile } from "./pro";
 
 type Tab = "chat" | "pica" | "gifts" | "today" | "memory" | "settings";
 const TABS: { id: Tab; icon: string; label: string }[] = [
@@ -607,6 +607,7 @@ function Settings({ name, setName, onOut, profile, onProfile, onMyPictures, char
       {admin && <GiftsAdminCard />}
       {admin && <UsageCard />}
       {admin && <CommentsCard />}
+      {admin && <PlacesCard />}
       {admin && <AdminCard />}
       {profile && <ProCard profile={profile} onChange={onProfile} />}
       <button className="ghost" onClick={() => api("/api/auth", { action: "signout" }).finally(onOut)}>Sign out</button>
