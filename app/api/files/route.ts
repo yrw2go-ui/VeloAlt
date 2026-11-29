@@ -9,7 +9,7 @@ import { thumbOf, saveImageItem } from "../../lib/media";
 import { isAdmin, getCharacter } from "../../lib/characters";
 import { describePhoto } from "../../lib/bio";
 import { scrub } from "../../lib/secrets";
-import { placePhotoMap, spotById, addPlacePhoto, PLACE_PHOTO_MAX } from "../../lib/placePhotos";
+import { placePhotoMap, spotFor, addPlacePhoto, PLACE_PHOTO_MAX } from "../../lib/placePhotos";
 
 /** 🔒 Re-saves a photo without its hidden data (GPS location, camera, date…), upright, same format. */
 async function cleanImage(buf: Buffer, type: string): Promise<Buffer> {
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
     // 📍 A reference photo for one of the local spots: up to 4 each.
     let placeId = "";
     if (purpose === "place") {
-      placeId = spotById(form?.get("placeId"))?.id || "";
+      placeId = (await spotFor(c.userId, form?.get("placeId")))?.id || "";
       if (!placeId) return NextResponse.json({ error: "Pick a place first." }, { status: 400 });
       if (((await placePhotoMap(c.userId))[placeId] || []).length >= PLACE_PHOTO_MAX) return NextResponse.json({ error: `That place already has ${PLACE_PHOTO_MAX} photos — remove one first.` }, { status: 400 });
     }

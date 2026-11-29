@@ -40,3 +40,6 @@ alter table users add column if not exists place_photos jsonb not null default '
 
 -- 📍 114: a few words about each local spot.
 alter table users add column if not exists place_notes jsonb not null default '{}'::jsonb;
+
+-- 📍 115: local spots you add yourself.
+alter table users add column if not exists custom_places jsonb not null default '[]'::jsonb;

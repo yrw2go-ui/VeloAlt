@@ -27,7 +27,7 @@ import { brainFor } from "../../lib/whichBrain";
 import { BACKUP_OPTIONS } from "../../lib/pickBrain";
 import { PERSONALITIES } from "../../lib/persona";
 import { deleteFile, ownFile } from "../../lib/files";
-import { placesWithPhotos, dropPlacePhoto, setPlaceNote, spotById, PLACE_NOTE_MAX } from "../../lib/placePhotos";
+import { placesWithPhotos, dropPlacePhoto, setPlaceNote, spotFor, addCustomPlace, removeCustomPlace, placePhotoMap, PLACE_NOTE_MAX } from "../../lib/placePhotos";
 import { roomForMore } from "../../lib/together";
 import { planLabel, isUrgent, tagged } from "../../lib/planTag";
 import { maybeInvite } from "../../lib/meetups";
@@ -128,9 +128,20 @@ export async function POST(req: NextRequest) {
       // 📍 Reference photos for the local spots.
       case "places.get": return NextResponse.json({ places: await placesWithPhotos(me) });
       case "places.note": {
-        const p = spotById(b.placeId);
+        const p = await spotFor(me, b.placeId);
         if (!p) return bad("That place wasn't found.");
         await setPlaceNote(me, p.id, scrub(String(b.note || "").replace(/\s+/g, " ").trim()).slice(0, PLACE_NOTE_MAX));
+        return NextResponse.json({ places: await placesWithPhotos(me) });
+      }
+      case "places.add": {
+        try { await addCustomPlace(me, scrub(String(b.name || "")), String(b.emoji || "")); }
+        catch (e) { return bad(e instanceof Error ? e.message : "Couldn't add it."); }
+        return NextResponse.json({ places: await placesWithPhotos(me) });
+      }
+      case "places.delete": {
+        const id = String(b.placeId || "");
+        for (const f of (await placePhotoMap(me))[id] || []) await deleteFile(me, f).catch(() => false);
+        if (!(await removeCustomPlace(me, id))) return bad("That place wasn't found.");
         return NextResponse.json({ places: await placesWithPhotos(me) });
       }
       case "places.remove": {
