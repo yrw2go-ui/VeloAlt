@@ -566,7 +566,7 @@ export function UsageCard() {
 
 type CommentGroup = { key: string; label: string; about: string; lines: string[] };
 
-type SpotPhotos = { id: string; name: string; emoji: string; photos: { id: string; url: string; thumb_url: string | null }[] };
+type SpotPhotos = { id: string; name: string; emoji: string; note: string; photos: { id: string; url: string; thumb_url: string | null }[] };
 
 /** 📍 Settings → Admin → Place photos: up to 4 reference photos for each local spot (front of the
  *  building, the inside…). When a picture is set at that spot they're used so it looks like the place. */
@@ -587,6 +587,16 @@ export function PlacesCard() {
       for (const f of Array.from(files).slice(0, Math.max(0, 4 - have))) await uploadPlacePhoto(f, placeId);
       setPlaces((await data<{ places: SpotPhotos[] }>("places.get")).places || []);
     } catch (e) { setErr(e instanceof Error ? e.message : "Upload didn't go through."); }
+    setBusy("");
+  };
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const saveNote = async (placeId: string) => {
+    const was = places?.find(p => p.id === placeId)?.note || "";
+    const now = (notes[placeId] ?? was).trim();
+    if (busy || now === was) return;
+    setBusy(placeId); setErr("");
+    try { setPlaces((await data<{ places: SpotPhotos[] }>("places.note", { placeId, note: now })).places || []); setNotes(n => { const { [placeId]: _, ...rest } = n; return rest; }); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't save it."); }
     setBusy("");
   };
   const remove = async (placeId: string, fileId: string) => {
@@ -614,6 +624,9 @@ export function PlacesCard() {
                 <span style={{ fontWeight: 700, fontSize: 14 }}>{p.emoji} {p.name}</span>
                 <span className="muted" style={{ fontSize: 12 }}>{p.photos.length} of 4</span>
               </div>
+              <textarea value={notes[p.id] ?? p.note} maxLength={400} rows={2} placeholder="Optional: a few words about it — what it's like, where it is, what people do there"
+                onChange={e => setNotes(n => ({ ...n, [p.id]: e.target.value }))} onBlur={() => void saveNote(p.id)} data-testid={`place-note-${p.id}`}
+                style={{ width: "100%", resize: "vertical", fontSize: 13 }} />
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
                 {p.photos.map(ph => (
                   <div key={ph.id} style={{ position: "relative", aspectRatio: "1", borderRadius: 8, overflow: "hidden", background: "var(--surface2)" }}>

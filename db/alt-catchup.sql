@@ -37,3 +37,6 @@ create table if not exists llm_usage (
 alter table velo_files drop constraint if exists velo_files_kind_check;
 alter table velo_files add constraint velo_files_kind_check check (kind in ('file', 'face', 'portrait', 'media', 'bio', 'picame', 'place'));
 alter table users add column if not exists place_photos jsonb not null default '{}'::jsonb;
+
+-- 📍 114: a few words about each local spot.
+alter table users add column if not exists place_notes jsonb not null default '{}'::jsonb;

@@ -27,7 +27,8 @@ import { brainFor } from "../../lib/whichBrain";
 import { BACKUP_OPTIONS } from "../../lib/pickBrain";
 import { PERSONALITIES } from "../../lib/persona";
 import { deleteFile, ownFile } from "../../lib/files";
-import { placesWithPhotos, dropPlacePhoto } from "../../lib/placePhotos";
+import { placesWithPhotos, dropPlacePhoto, setPlaceNote, PLACE_NOTE_MAX } from "../../lib/placePhotos";
+import { placeById } from "../../lib/places";
 import { roomForMore } from "../../lib/together";
 import { planLabel, isUrgent, tagged } from "../../lib/planTag";
 import { maybeInvite } from "../../lib/meetups";
@@ -127,6 +128,12 @@ export async function POST(req: NextRequest) {
       // 💬 Picagram comment lines: every built-in one by group, plus the ones you added.
       // 📍 Reference photos for the local spots.
       case "places.get": return NextResponse.json({ places: await placesWithPhotos(me) });
+      case "places.note": {
+        const p = placeById(b.placeId);
+        if (!p) return bad("That place wasn't found.");
+        await setPlaceNote(me, p.id, scrub(String(b.note || "").replace(/\s+/g, " ").trim()).slice(0, PLACE_NOTE_MAX));
+        return NextResponse.json({ places: await placesWithPhotos(me) });
+      }
       case "places.remove": {
         const placeId = String(b.placeId || ""), fileId = String(b.fileId || "");
         if (!(await dropPlacePhoto(me, placeId, fileId))) return bad("That photo wasn't found.");
