@@ -5,6 +5,27 @@ import { PLACES, type Place } from "./places";
 
 export const PLACE_PHOTO_MAX = 4;
 
+// 🏠 Your own place has two sets: how it looks from outside, and how it looks inside — each with
+// its own 4 photos and its own description.
+export const HOME_SIDES = [
+  { id: "home-out", name: "My house — outside", emoji: "🏡", short: "Outside (exterior)" },
+  { id: "home-in", name: "My house — inside", emoji: "🛋️", short: "Inside (interior)" },
+] as const;
+
+/** A spot (or one side of your place) by id, or null. */
+export const spotById = (id: unknown): { id: string; name: string } | null => {
+  const s = String(id || "");
+  const side = HOME_SIDES.find(h => h.id === s);
+  if (side) return { id: side.id, name: side.name };
+  const p = PLACES.find(x => x.id === s && x.id !== "home");
+  return p ? { id: p.id, name: p.name } : null;
+};
+
+const OUTSIDE = /\b(porch|driveway|front yard|backyard|back yard|front door|outside (the|my|our) (house|place|home)|exterior|curb|from the street|garden|patio|deck)\b/i;
+const INSIDE = /\b(at home|my (house|place|home)|our (house|place|home)|living room|kitchen|bedroom|bathroom|couch|sofa|hallway|inside (the|my|our) (house|place|home)|interior)\b/i;
+/** Which side of your place a photo description is set at, if it is at your place at all. */
+export const homeSideIn = (text: string): "home-out" | "home-in" | null => OUTSIDE.test(text) ? "home-out" : INSIDE.test(text) ? "home-in" : null;
+
 export async function placePhotoMap(userId: string): Promise<Record<string, string[]>> {
   const [u] = await sql()`select (to_jsonb(users)->>'place_photos') as p from users where id = ${userId}`;
   let raw: unknown = u?.p;
@@ -40,7 +61,8 @@ export async function placesWithPhotos(userId: string): Promise<PlaceWithPhotos[
   const rows = ids.length ? await sql()`select id, url, thumb_url from velo_files where user_id = ${userId} and kind = 'place' and id = any(${ids}::uuid[])` : [];
   const by = new Map(rows.map(r => [String(r.id), { id: String(r.id), url: String(r.url), thumb_url: r.thumb_url ? String(r.thumb_url) : null }]));
   const notes = await placeNotes(userId);
-  return PLACES.map(p => ({ id: p.id, name: p.name, emoji: p.emoji, note: notes[p.id] || "", photos: (map[p.id] || []).map(i => by.get(i)).filter((x): x is NonNullable<typeof x> => !!x) }));
+  const entry = (id: string, name: string, emoji: string) => ({ id, name, emoji, note: notes[id] || "", photos: (map[id] || []).map(i => by.get(i)).filter((x): x is NonNullable<typeof x> => !!x) });
+  return PLACES.flatMap(p => p.id === "home" ? HOME_SIDES.map(h => entry(h.id, h.name, h.emoji)) : [entry(p.id, p.name, p.emoji)]);
 }
 
 // What each spot is called in a photo description (the name itself always counts).
@@ -57,15 +79,16 @@ export function placeIn(text: string): Place | null {
 }
 
 /** The reference photos for the spot a description names: { place, urls } or null. */
-export async function placeRefsFor(userId: string, desc: string): Promise<{ place: Place; urls: string[] } | null> {
+export async function placeRefsFor(userId: string, desc: string): Promise<{ place: { name: string }; urls: string[] } | null> {
   const place = placeIn(desc);
-  if (!place) return null;
-  const ids = (await placePhotoMap(userId))[place.id] || [];
+  const spot = place ? { id: place.id, name: place.name } : (() => { const side = homeSideIn(desc); return side ? spotById(side) : null; })();
+  if (!spot) return null;
+  const ids = (await placePhotoMap(userId))[spot.id] || [];
   if (!ids.length) return null;
   const rows = await sql()`select id, url from velo_files where user_id = ${userId} and kind = 'place' and id = any(${ids}::uuid[])`;
   const by = new Map(rows.map(r => [String(r.id), String(r.url)]));
   const urls = ids.map(i => by.get(i)).filter((x): x is string => !!x);
-  return urls.length ? { place, urls } : null;
+  return urls.length ? { place: { name: spot.name }, urls } : null;
 }
 
 export const PLACE_NOTE_MAX = 400;
@@ -88,7 +111,7 @@ export async function setPlaceNote(userId: string, placeId: string, note: string
 
 /** 🗺️ For the chat: what you wrote about the spots that are in play — where she works, and any the
  *  last few messages name — so talk about where people are has some real detail. */
-export async function placesNote(userId: string, worksAt: unknown, recent: string[]): Promise<string> {
+export async function placesNote(userId: string, worksAt: unknown, recent: string[], liveIn = false): Promise<string> {
   const notes = await placeNotes(userId);
   if (!Object.keys(notes).length) return "";
   const text = recent.join(" ");
@@ -96,6 +119,9 @@ export async function placesNote(userId: string, worksAt: unknown, recent: strin
   if (worksAt && notes[String(worksAt)]) ids.add(String(worksAt));
   for (const p of PLACES) if (notes[p.id] && placeIn(text)?.id === p.id) ids.add(p.id);
   for (const p of PLACES) if (notes[p.id] && !ids.has(p.id) && p.id !== "home" && new RegExp(`\\b${p.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text.toLowerCase())) ids.add(p.id);
-  const lines = [...ids].slice(0, 3).map(id => { const p = PLACES.find(x => x.id === id)!; return `- ${p.name}: ${notes[id].slice(0, PLACE_NOTE_MAX)}`; });
+  // 🏠 Your own place: both descriptions when she lives there or the talk is about the house.
+  if (liveIn || /\b(house|home|place|apartment|yard|porch|kitchen|living room|bedroom)\b/i.test(text)) for (const h of HOME_SIDES) if (notes[h.id]) ids.add(h.id);
+  const nameOf = (id: string) => spotById(id)?.name || id;
+  const lines = [...ids].slice(0, 5).map(id => `- ${nameOf(id)}: ${notes[id].slice(0, PLACE_NOTE_MAX)}`);
   return lines.length ? `📍 LOCAL SPOTS — how the owner describes them. Use these details when talking about where someone is or where you could go, and never contradict them:\n${lines.join("\n")}` : "";
 }
