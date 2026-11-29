@@ -31,7 +31,7 @@ export async function dropPlacePhoto(userId: string, placeId: string, fileId: st
   return true;
 }
 
-export type PlaceWithPhotos = { id: string; name: string; emoji: string; photos: { id: string; url: string; thumb_url: string | null }[] };
+export type PlaceWithPhotos = { id: string; name: string; emoji: string; note: string; photos: { id: string; url: string; thumb_url: string | null }[] };
 
 /** Every spot with its photos, for Settings → Admin. */
 export async function placesWithPhotos(userId: string): Promise<PlaceWithPhotos[]> {
@@ -39,7 +39,8 @@ export async function placesWithPhotos(userId: string): Promise<PlaceWithPhotos[
   const ids = Object.values(map).flat();
   const rows = ids.length ? await sql()`select id, url, thumb_url from velo_files where user_id = ${userId} and kind = 'place' and id = any(${ids}::uuid[])` : [];
   const by = new Map(rows.map(r => [String(r.id), { id: String(r.id), url: String(r.url), thumb_url: r.thumb_url ? String(r.thumb_url) : null }]));
-  return PLACES.map(p => ({ id: p.id, name: p.name, emoji: p.emoji, photos: (map[p.id] || []).map(i => by.get(i)).filter((x): x is NonNullable<typeof x> => !!x) }));
+  const notes = await placeNotes(userId);
+  return PLACES.map(p => ({ id: p.id, name: p.name, emoji: p.emoji, note: notes[p.id] || "", photos: (map[p.id] || []).map(i => by.get(i)).filter((x): x is NonNullable<typeof x> => !!x) }));
 }
 
 // What each spot is called in a photo description (the name itself always counts).
@@ -65,4 +66,36 @@ export async function placeRefsFor(userId: string, desc: string): Promise<{ plac
   const by = new Map(rows.map(r => [String(r.id), String(r.url)]));
   const urls = ids.map(i => by.get(i)).filter((x): x is string => !!x);
   return urls.length ? { place, urls } : null;
+}
+
+export const PLACE_NOTE_MAX = 400;
+
+/** What you've written about each spot (place id → a few words). */
+export async function placeNotes(userId: string): Promise<Record<string, string>> {
+  const [u] = await sql()`select (to_jsonb(users)->>'place_notes') as p from users where id = ${userId}`;
+  let raw: unknown = u?.p;
+  if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { raw = {}; } }
+  const out: Record<string, string> = {};
+  if (raw && typeof raw === "object") for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === "string" && v.trim()) out[k] = v;
+  return out;
+}
+
+export async function setPlaceNote(userId: string, placeId: string, note: string): Promise<void> {
+  const map = await placeNotes(userId);
+  if (note) map[placeId] = note; else delete map[placeId];
+  await sql()`update users set place_notes = ${JSON.stringify(map)}::jsonb, updated_at = now() where id = ${userId}`;
+}
+
+/** 🗺️ For the chat: what you wrote about the spots that are in play — where she works, and any the
+ *  last few messages name — so talk about where people are has some real detail. */
+export async function placesNote(userId: string, worksAt: unknown, recent: string[]): Promise<string> {
+  const notes = await placeNotes(userId);
+  if (!Object.keys(notes).length) return "";
+  const text = recent.join(" ");
+  const ids = new Set<string>();
+  if (worksAt && notes[String(worksAt)]) ids.add(String(worksAt));
+  for (const p of PLACES) if (notes[p.id] && placeIn(text)?.id === p.id) ids.add(p.id);
+  for (const p of PLACES) if (notes[p.id] && !ids.has(p.id) && p.id !== "home" && new RegExp(`\\b${p.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text.toLowerCase())) ids.add(p.id);
+  const lines = [...ids].slice(0, 3).map(id => { const p = PLACES.find(x => x.id === id)!; return `- ${p.name}: ${notes[id].slice(0, PLACE_NOTE_MAX)}`; });
+  return lines.length ? `📍 LOCAL SPOTS — how the owner describes them. Use these details when talking about where someone is or where you could go, and never contradict them:\n${lines.join("\n")}` : "";
 }
