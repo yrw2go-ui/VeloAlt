@@ -566,7 +566,7 @@ export function UsageCard() {
 
 type CommentGroup = { key: string; label: string; about: string; lines: string[] };
 
-type SpotPhotos = { id: string; name: string; emoji: string; note: string; photos: { id: string; url: string; thumb_url: string | null }[] };
+type SpotPhotos = { id: string; name: string; emoji: string; note: string; custom?: boolean; photos: { id: string; url: string; thumb_url: string | null }[] };
 
 /** 📍 Settings → Admin → Place photos: up to 4 reference photos for each local spot (front of the
  *  building, the inside…). When a picture is set at that spot they're used so it looks like the place. */
@@ -599,6 +599,23 @@ export function PlacesCard() {
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't save it."); }
     setBusy("");
   };
+  const [newName, setNewName] = useState("");
+  const [newEmoji, setNewEmoji] = useState("");
+  const addPlace = async () => {
+    const name = newName.trim();
+    if (!name || busy) return;
+    setBusy("new"); setErr("");
+    try { setPlaces((await data<{ places: SpotPhotos[] }>("places.add", { name, emoji: newEmoji.trim() })).places || []); setNewName(""); setNewEmoji(""); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't add it."); }
+    setBusy("");
+  };
+  const deletePlace = async (p: SpotPhotos) => {
+    if (busy || !(await confirmAsk(`Delete ${p.name} and its photos? Are you sure?`))) return;
+    setBusy(p.id); setErr("");
+    try { setPlaces((await data<{ places: SpotPhotos[] }>("places.delete", { placeId: p.id })).places || []); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't delete it."); }
+    setBusy("");
+  };
   const remove = async (placeId: string, fileId: string) => {
     if (busy || !(await confirmAsk("Remove this photo? Are you sure?"))) return;
     setBusy(placeId); setErr("");
@@ -622,7 +639,10 @@ export function PlacesCard() {
             <div key={p.id} data-testid={`place-${p.id}`} style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontWeight: 700, fontSize: 14 }}>{p.emoji} {p.name}</span>
-                <span className="muted" style={{ fontSize: 12 }}>{p.photos.length} of 4</span>
+                <span className="muted" style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 8 }}>{p.photos.length} of 4
+                  {p.custom && <button onClick={() => void deletePlace(p)} aria-label={`Delete ${p.name}`} disabled={!!busy} data-testid={`place-delete-${p.id}`}
+                    style={{ background: "none", border: "none", color: "var(--bad)", cursor: "pointer", padding: 0, fontSize: 12 }}>Delete</button>}
+                </span>
               </div>
               <textarea value={notes[p.id] ?? p.note} maxLength={400} rows={2} placeholder="Optional: a few words about it — what it's like, where it is, what people do there"
                 onChange={e => setNotes(n => ({ ...n, [p.id]: e.target.value }))} onBlur={() => void saveNote(p.id)} data-testid={`place-note-${p.id}`}
@@ -645,6 +665,11 @@ export function PlacesCard() {
               </div>
             </div>
           ))}
+          <form className="row" style={{ gap: 6 }} onSubmit={e => { e.preventDefault(); void addPlace(); }} data-testid="place-add">
+            <input value={newEmoji} onChange={e => setNewEmoji(e.target.value)} placeholder="📍" aria-label="Emoji" maxLength={8} style={{ width: 52, textAlign: "center" }} />
+            <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Add a place — its name" aria-label="New place name" maxLength={60} style={{ flex: 1 }} />
+            <button type="submit" disabled={!newName.trim() || !!busy}>Add</button>
+          </form>
         </div>
       ))}
     </div>

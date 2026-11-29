@@ -52,7 +52,7 @@ export async function dropPlacePhoto(userId: string, placeId: string, fileId: st
   return true;
 }
 
-export type PlaceWithPhotos = { id: string; name: string; emoji: string; note: string; photos: { id: string; url: string; thumb_url: string | null }[] };
+export type PlaceWithPhotos = { id: string; name: string; emoji: string; note: string; custom?: boolean; photos: { id: string; url: string; thumb_url: string | null }[] };
 
 /** Every spot with its photos, for Settings → Admin. */
 export async function placesWithPhotos(userId: string): Promise<PlaceWithPhotos[]> {
@@ -62,7 +62,8 @@ export async function placesWithPhotos(userId: string): Promise<PlaceWithPhotos[
   const by = new Map(rows.map(r => [String(r.id), { id: String(r.id), url: String(r.url), thumb_url: r.thumb_url ? String(r.thumb_url) : null }]));
   const notes = await placeNotes(userId);
   const entry = (id: string, name: string, emoji: string) => ({ id, name, emoji, note: notes[id] || "", photos: (map[id] || []).map(i => by.get(i)).filter((x): x is NonNullable<typeof x> => !!x) });
-  return PLACES.flatMap(p => p.id === "home" ? HOME_SIDES.map(h => entry(h.id, h.name, h.emoji)) : [entry(p.id, p.name, p.emoji)]);
+  const mine = (await customPlaces(userId)).map(c => ({ ...entry(c.id, c.name, c.emoji), custom: true }));
+  return [...PLACES.flatMap(p => p.id === "home" ? HOME_SIDES.map(h => entry(h.id, h.name, h.emoji)) : [entry(p.id, p.name, p.emoji)]), ...mine];
 }
 
 // What each spot is called in a photo description (the name itself always counts).
@@ -81,7 +82,7 @@ export function placeIn(text: string): Place | null {
 /** The reference photos for the spot a description names: { place, urls } or null. */
 export async function placeRefsFor(userId: string, desc: string): Promise<{ place: { name: string }; urls: string[] } | null> {
   const place = placeIn(desc);
-  const spot = place ? { id: place.id, name: place.name } : (() => { const side = homeSideIn(desc); return side ? spotById(side) : null; })();
+  const spot = place ? { id: place.id, name: place.name } : (() => { const side = homeSideIn(desc); return side ? spotById(side) : null; })() || (await customPlaces(userId)).find(c => nameIn(c.name, desc)) || null;
   if (!spot) return null;
   const ids = (await placePhotoMap(userId))[spot.id] || [];
   if (!ids.length) return null;
@@ -121,7 +122,52 @@ export async function placesNote(userId: string, worksAt: unknown, recent: strin
   for (const p of PLACES) if (notes[p.id] && !ids.has(p.id) && p.id !== "home" && new RegExp(`\\b${p.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text.toLowerCase())) ids.add(p.id);
   // 🏠 Your own place: both descriptions when she lives there or the talk is about the house.
   if (liveIn || /\b(house|home|place|apartment|yard|porch|kitchen|living room|bedroom)\b/i.test(text)) for (const h of HOME_SIDES) if (notes[h.id]) ids.add(h.id);
-  const nameOf = (id: string) => spotById(id)?.name || id;
+  const mine = await customPlaces(userId);
+  for (const c of mine) if (notes[c.id] && nameIn(c.name, text)) ids.add(c.id);
+  const nameOf = (id: string) => spotById(id)?.name || mine.find(c => c.id === id)?.name || id;
   const lines = [...ids].slice(0, 5).map(id => `- ${nameOf(id)}: ${notes[id].slice(0, PLACE_NOTE_MAX)}`);
   return lines.length ? `📍 LOCAL SPOTS — how the owner describes them. Use these details when talking about where someone is or where you could go, and never contradict them:\n${lines.join("\n")}` : "";
 }
+
+// ➕ Spots you add yourself: a name and an emoji. They get photos, a description and chat details like the built-in ones.
+export type Custom = { id: string; name: string; emoji: string };
+export const MAX_CUSTOM = 20;
+
+export async function customPlaces(userId: string): Promise<Custom[]> {
+  const [u] = await sql()`select (to_jsonb(users)->>'custom_places') as p from users where id = ${userId}`;
+  let raw: unknown = u?.p;
+  if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { raw = []; } }
+  return Array.isArray(raw) ? raw.filter((x): x is Custom => !!x && typeof (x as Custom).id === "string" && typeof (x as Custom).name === "string").map(x => ({ id: x.id, name: x.name, emoji: x.emoji || "📍" })) : [];
+}
+
+const saveCustom = (userId: string, list: Custom[]) =>
+  sql()`update users set custom_places = ${JSON.stringify(list)}::jsonb, updated_at = now() where id = ${userId}`;
+
+export async function addCustomPlace(userId: string, name: string, emoji: string): Promise<void> {
+  const list = await customPlaces(userId);
+  if (list.length >= MAX_CUSTOM) throw new Error(`That's ${MAX_CUSTOM} places of your own — remove one first.`);
+  const clean = name.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!clean) throw new Error("Give the place a name.");
+  if ([...PLACES.map(p => p.name), ...list.map(c => c.name)].some(n => n.toLowerCase() === clean.toLowerCase())) throw new Error("There's already a place with that name.");
+  list.push({ id: `c-${Math.random().toString(36).slice(2, 10)}`, name: clean, emoji: (emoji || "").trim().slice(0, 8) || "📍" });
+  await saveCustom(userId, list);
+}
+
+/** Takes the place out of your list and clears its photo list and description; the caller deletes the photo files first. */
+export async function removeCustomPlace(userId: string, id: string): Promise<boolean> {
+  const list = await customPlaces(userId);
+  if (!list.some(c => c.id === id)) return false;
+  await saveCustom(userId, list.filter(c => c.id !== id));
+  const map = await placePhotoMap(userId); delete map[id];
+  await sql()`update users set place_photos = ${JSON.stringify(map)}::jsonb where id = ${userId}`;
+  await setPlaceNote(userId, id, "");
+  return true;
+}
+
+/** A built-in spot or one of yours, by id. */
+export async function spotFor(userId: string, id: unknown): Promise<{ id: string; name: string } | null> {
+  const s = String(id || "");
+  return spotById(s) || (await customPlaces(userId)).find(c => c.id === s) || null;
+}
+
+const nameIn = (name: string, text: string) => new RegExp(`\\b${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text.toLowerCase());
