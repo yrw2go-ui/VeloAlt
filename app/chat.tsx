@@ -917,7 +917,7 @@ function Bubble({ m, face, who, onMedia, onFailed, onReact, onAnswer, onReactMsg
     <div data-testid="peek-media" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
       <div className="muted" style={{ fontSize: 11 }}>👀 Peek · {who} doesn&apos;t know</div>
       <div style={{ maxWidth: "min(86%, 400px)" }}>
-        <MediaView media={m.media} onReady={onMedia} onFailed={onFailed} who={who} onAnswer={x => onAnswer(x)} />
+        <MediaView media={m.media} onReady={onMedia} onFailed={onFailed} who={who} choose onAnswer={x => onAnswer(x)} />
         {m.media.status === "done" && <PhotoReaction value={m.media.reaction} onPick={r => onReact(m.media!.id, r)} side="right" />}
         <When at={m.at} align="center" />
       </div>
@@ -937,7 +937,7 @@ function Bubble({ m, face, who, onMedia, onFailed, onReact, onAnswer, onReactMsg
     <div data-testid="chat-media" style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
       {face}
       <div style={{ maxWidth: "min(80%, 380px)" }}>
-        <MediaView media={m.media} onReady={onMedia} onFailed={onFailed} who={who} onAnswer={x => onAnswer(x)} />
+        <MediaView media={m.media} onReady={onMedia} onFailed={onFailed} who={who} choose onAnswer={x => onAnswer(x)} />
         {m.media.status === "done" && <PhotoReaction value={m.media.reaction} onPick={r => onReact(m.media!.id, r)} side={mine ? "left" : "right"} />}
         {social && m.media.status === "done" && <SocialButton done={!!m.media.social} openHandle={openHandle} onGo={() => social(m.media!)} />}
         <When at={m.at} align={mine ? "right" : "left"} />

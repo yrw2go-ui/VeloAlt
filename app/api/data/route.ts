@@ -39,7 +39,7 @@ import { myRefs, myPhotoDraft, myPhotoMake } from "../../lib/picagram";
 import { BITS, merge, keepEdits } from "../../lib/wording";
 import { SECTIONS as TALK_SECTIONS, merge as talkMerge, keepEdits as talkKeep } from "../../lib/words";
 import { imageModels, DEFAULT_IMAGE_MODEL, type ImageModel } from "../../lib/imageModels";
-import { acceptMedia, declineMedia, mediaNote, startMedia, checkMedia, retryMedia, sweepMedia, getMedia, listGallery, listMine, listAll, listGroupGallery, deleteMedia, VIDEO_MODELS, DEFAULT_VIDEO_MODEL, mediaReady, MediaError } from "../../lib/media";
+import { acceptMedia, offerChoice, declineMedia, mediaNote, startMedia, checkMedia, retryMedia, sweepMedia, getMedia, listGallery, listMine, listAll, listGroupGallery, deleteMedia, VIDEO_MODELS, DEFAULT_VIDEO_MODEL, mediaReady, MediaError } from "../../lib/media";
 
 // 📦 Everything the app reads and changes, for the signed-in person only.
 // POST { action, ...args } → { ... }. Every query is scoped to their user_id.
@@ -450,8 +450,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true });
       }
       // 📸 An offered photo/video: yes (make it now) or no thanks.
+      case "media.offerinfo": return NextResponse.json(await offerChoice(me, id));
       case "media.accept": {
-        const m = needId() ? await acceptMedia(me, id) : null;
+        const m = needId() ? await acceptMedia(me, id, typeof b.useRefs === "boolean" ? b.useRefs : undefined) : null;
         return m ? NextResponse.json({ media: m }) : bad("That offer isn't open anymore.");
       }
       case "media.decline": {
