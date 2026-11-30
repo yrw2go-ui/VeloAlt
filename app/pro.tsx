@@ -566,7 +566,7 @@ export function UsageCard() {
 
 type CommentGroup = { key: string; label: string; about: string; lines: string[] };
 
-type SpotPhotos = { id: string; name: string; emoji: string; note: string; custom?: boolean; photos: { id: string; url: string; thumb_url: string | null }[] };
+type SpotPhotos = { id: string; name: string; emoji: string; note: string; custom?: boolean; builtin?: boolean; hidden?: boolean; original?: string; photos: { id: string; url: string; thumb_url: string | null }[] };
 
 /** 📍 Settings → Admin → Place photos: up to 4 reference photos for each local spot (front of the
  *  building, the inside…). When a picture is set at that spot they're used so it looks like the place. */
@@ -597,6 +597,23 @@ export function PlacesCard() {
     setBusy(placeId); setErr("");
     try { setPlaces((await data<{ places: SpotPhotos[] }>("places.note", { placeId, note: now })).places || []); setNotes(n => { const { [placeId]: _, ...rest } = n; return rest; }); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't save it."); }
+    setBusy("");
+  };
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const renamePlace = async (p: SpotPhotos) => {
+    const name = editName.trim();
+    if (!name || name === p.name || busy) return;
+    setBusy(p.id); setErr("");
+    try { setPlaces((await data<{ places: SpotPhotos[] }>("places.rename", { placeId: p.id, name })).places || []); setEditing(null); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't rename it."); }
+    setBusy("");
+  };
+  const hidePlace = async (p: SpotPhotos, hidden: boolean) => {
+    if (busy || (hidden && !(await confirmAsk(`Remove ${p.name} from your places? Its photos and description stay saved if you bring it back. Are you sure?`)))) return;
+    setBusy(p.id); setErr("");
+    try { setPlaces((await data<{ places: SpotPhotos[] }>("places.hide", { placeId: p.id, hidden })).places || []); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't do that."); }
     setBusy("");
   };
   const [newName, setNewName] = useState("");
@@ -635,13 +652,25 @@ export function PlacesCard() {
       {open && (places === null ? <div className="muted" style={{ marginTop: 12, fontSize: 13 }}>Loading…</div> : (
         <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 12 }}>
           {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
-          {places.map(p => (
+          {places.filter(p => !p.hidden).map(p => (
             <div key={p.id} data-testid={`place-${p.id}`} style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontWeight: 700, fontSize: 14 }}>{p.emoji} {p.name}</span>
-                <span className="muted" style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 8 }}>{p.photos.length} of 4
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                {editing === p.id ? (
+                  <form className="row" style={{ gap: 6, flex: 1 }} onSubmit={e => { e.preventDefault(); void renamePlace(p); }}>
+                    <input value={editName} onChange={e => setEditName(e.target.value)} maxLength={60} aria-label={`Rename ${p.name}`} data-testid={`place-rename-${p.id}`} style={{ flex: 1 }} autoFocus />
+                    <button type="submit" disabled={!editName.trim() || editName.trim() === p.name || !!busy}>Save</button>
+                    <button type="button" className="ghost" onClick={() => setEditing(null)}>Cancel</button>
+                  </form>
+                ) : (
+                  <span style={{ fontWeight: 700, fontSize: 14 }}>{p.emoji} {p.name}{p.original ? <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}> (was {p.original})</span> : null}</span>
+                )}
+                <span className="muted" style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }}>{p.photos.length} of 4
+                  {!p.id.startsWith("home-") && editing !== p.id && <button onClick={() => { setEditing(p.id); setEditName(p.name); }} aria-label={`Rename ${p.name}`} disabled={!!busy} data-testid={`place-edit-${p.id}`}
+                    style={{ background: "none", border: "none", color: "var(--text)", cursor: "pointer", padding: 0, fontSize: 12 }}>✏️ Rename</button>}
                   {p.custom && <button onClick={() => void deletePlace(p)} aria-label={`Delete ${p.name}`} disabled={!!busy} data-testid={`place-delete-${p.id}`}
                     style={{ background: "none", border: "none", color: "var(--bad)", cursor: "pointer", padding: 0, fontSize: 12 }}>Delete</button>}
+                  {p.builtin && <button onClick={() => void hidePlace(p, true)} aria-label={`Remove ${p.name}`} disabled={!!busy} data-testid={`place-hide-${p.id}`}
+                    style={{ background: "none", border: "none", color: "var(--bad)", cursor: "pointer", padding: 0, fontSize: 12 }}>Remove</button>}
                 </span>
               </div>
               <textarea value={notes[p.id] ?? p.note} maxLength={400} rows={2} placeholder="Optional: a few words about it — what it's like, where it is, what people do there"
@@ -665,6 +694,17 @@ export function PlacesCard() {
               </div>
             </div>
           ))}
+          {places.some(p => p.hidden) && (
+            <div style={{ fontSize: 13 }} data-testid="places-removed">
+              <div className="muted" style={{ marginBottom: 4 }}>Removed places</div>
+              {places.filter(p => p.hidden).map(p => (
+                <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "2px 0" }}>
+                  <span>{p.emoji} {p.name}</span>
+                  <button className="ghost" style={{ padding: "2px 10px", fontSize: 12 }} onClick={() => void hidePlace(p, false)} disabled={!!busy} data-testid={`place-restore-${p.id}`}>Bring back</button>
+                </div>
+              ))}
+            </div>
+          )}
           <form className="row" style={{ gap: 6 }} onSubmit={e => { e.preventDefault(); void addPlace(); }} data-testid="place-add">
             <input value={newEmoji} onChange={e => setNewEmoji(e.target.value)} placeholder="📍" aria-label="Emoji" maxLength={8} style={{ width: 52, textAlign: "center" }} />
             <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Add a place — its name" aria-label="New place name" maxLength={60} style={{ flex: 1 }} />

@@ -52,18 +52,62 @@ export async function dropPlacePhoto(userId: string, placeId: string, fileId: st
   return true;
 }
 
-export type PlaceWithPhotos = { id: string; name: string; emoji: string; note: string; custom?: boolean; photos: { id: string; url: string; thumb_url: string | null }[] };
+export type PlaceWithPhotos = { id: string; name: string; emoji: string; note: string; custom?: boolean; builtin?: boolean; away?: boolean; hidden?: boolean; original?: string; photos: { id: string; url: string; thumb_url: string | null }[] };
 
-/** Every spot with its photos, for Settings → Admin. */
+/** Every spot with its photos, for Settings → Admin (removed built-ins come back flagged `hidden`). */
 export async function placesWithPhotos(userId: string): Promise<PlaceWithPhotos[]> {
   const map = await placePhotoMap(userId);
   const ids = Object.values(map).flat();
   const rows = ids.length ? await sql()`select id, url, thumb_url from velo_files where user_id = ${userId} and kind = 'place' and id = any(${ids}::uuid[])` : [];
   const by = new Map(rows.map(r => [String(r.id), { id: String(r.id), url: String(r.url), thumb_url: r.thumb_url ? String(r.thumb_url) : null }]));
   const notes = await placeNotes(userId);
+  const ov = await placeOverrides(userId);
   const entry = (id: string, name: string, emoji: string) => ({ id, name, emoji, note: notes[id] || "", photos: (map[id] || []).map(i => by.get(i)).filter((x): x is NonNullable<typeof x> => !!x) });
   const mine = (await customPlaces(userId)).map(c => ({ ...entry(c.id, c.name, c.emoji), custom: true }));
-  return [...PLACES.flatMap(p => p.id === "home" ? HOME_SIDES.map(h => entry(h.id, h.name, h.emoji)) : [entry(p.id, p.name, p.emoji)]), ...mine];
+  return [...PLACES.flatMap(p => p.id === "home" ? HOME_SIDES.map(h => entry(h.id, h.name, h.emoji)) : [{ ...entry(p.id, ov[p.id]?.name || p.name, p.emoji), builtin: true, away: !!p.away, hidden: !!ov[p.id]?.hidden, original: ov[p.id]?.name ? p.name : "" }]), ...mine];
+}
+
+// ✏️ Built-in spots can be renamed or removed (per person); spots you add yourself are renamed or deleted directly.
+export type Override = { name?: string; hidden?: boolean };
+
+export async function placeOverrides(userId: string): Promise<Record<string, Override>> {
+  const [u] = await sql()`select (to_jsonb(users)->>'place_overrides') as p from users where id = ${userId}`;
+  let raw: unknown = u?.p;
+  if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { raw = {}; } }
+  const out: Record<string, Override> = {};
+  if (raw && typeof raw === "object") for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (v && typeof v === "object") out[k] = { name: typeof (v as Override).name === "string" ? (v as Override).name : undefined, hidden: (v as Override).hidden === true || undefined };
+  return out;
+}
+
+const saveOverrides = (userId: string, ov: Record<string, Override>) =>
+  sql()`update users set place_overrides = ${JSON.stringify(ov)}::jsonb, updated_at = now() where id = ${userId}`;
+
+/** The spots in play: built-ins you haven't removed (under the names you gave them) and your own. Never home or far-away ones. */
+export async function spotList(userId: string): Promise<{ id: string; name: string; emoji: string }[]> {
+  const ov = await placeOverrides(userId);
+  return [...PLACES.filter(p => p.id !== "home" && !p.away && !ov[p.id]?.hidden).map(p => ({ id: p.id, name: ov[p.id]?.name || p.name, emoji: p.emoji })), ...(await customPlaces(userId))];
+}
+
+export async function renamePlace(userId: string, id: string, name: string): Promise<void> {
+  const clean = name.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!clean) throw new Error("Give the place a name.");
+  const builtin = PLACES.find(p => p.id === id && p.id !== "home");
+  const mine = await customPlaces(userId);
+  const own = mine.find(c => c.id === id);
+  if (!builtin && !own) throw new Error("That place wasn't found.");
+  const ov = await placeOverrides(userId);
+  const others = [...PLACES.filter(p => p.id !== id && p.id !== "home").map(p => ov[p.id]?.name || p.name), ...mine.filter(c => c.id !== id).map(c => c.name)];
+  if (others.some(n => n.toLowerCase() === clean.toLowerCase())) throw new Error("There's already a place with that name.");
+  if (own) { await saveCustom(userId, mine.map(c => c.id === id ? { ...c, name: clean } : c)); return; }
+  const next = { ...ov, [id]: { ...ov[id], name: clean === builtin!.name ? undefined : clean } };
+  await saveOverrides(userId, next);
+}
+
+export async function hideBuiltinPlace(userId: string, id: string, hidden: boolean): Promise<boolean> {
+  if (!PLACES.some(p => p.id === id && p.id !== "home")) return false;
+  const ov = await placeOverrides(userId);
+  await saveOverrides(userId, { ...ov, [id]: { ...ov[id], hidden: hidden || undefined } });
+  return true;
 }
 
 // What each spot is called in a photo description (the name itself always counts).
@@ -79,10 +123,16 @@ export function placeIn(text: string): Place | null {
   return PLACES.find(p => p.id !== "home" && !p.away && [p.name.toLowerCase(), p.id, ...(ALSO[p.id] || [])].some(k => new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(t))) || null;
 }
 
+/** The first of these spots a text names (by its current name, or a built-in's usual ways of being called). */
+export function matchSpot<T extends { id: string; name: string }>(text: string, spots: T[]): T | null {
+  const t = text.toLowerCase();
+  return spots.find(s => [s.name.toLowerCase(), ...(PLACES.some(p => p.id === s.id) ? [s.id, ...(ALSO[s.id] || [])] : [])].some(k => new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(t))) || null;
+}
+
 /** The reference photos for the spot a description names: { place, urls } or null. */
 export async function placeRefsFor(userId: string, desc: string): Promise<{ place: { name: string }; urls: string[] } | null> {
-  const place = placeIn(desc);
-  const spot = place ? { id: place.id, name: place.name } : (() => { const side = homeSideIn(desc); return side ? spotById(side) : null; })() || (await customPlaces(userId)).find(c => nameIn(c.name, desc)) || null;
+  const named = matchSpot(desc, await spotList(userId));
+  const spot = named || (() => { const side = homeSideIn(desc); return side ? spotById(side) : null; })();
   if (!spot) return null;
   const ids = (await placePhotoMap(userId))[spot.id] || [];
   if (!ids.length) return null;
@@ -110,23 +160,24 @@ export async function setPlaceNote(userId: string, placeId: string, note: string
   await sql()`update users set place_notes = ${JSON.stringify(map)}::jsonb, updated_at = now() where id = ${userId}`;
 }
 
-/** 🗺️ For the chat: what you wrote about the spots that are in play — where she works, and any the
- *  last few messages name — so talk about where people are has some real detail. */
+/** 🗺️ For the chat: the places around here (every one you have, with a few words about it), and the
+ *  full description of the ones in play — where she works, and any the last few messages name. */
 export async function placesNote(userId: string, worksAt: unknown, recent: string[], liveIn = false): Promise<string> {
   const notes = await placeNotes(userId);
-  if (!Object.keys(notes).length) return "";
+  const spots = await spotList(userId);
   const text = recent.join(" ");
   const ids = new Set<string>();
-  if (worksAt && notes[String(worksAt)]) ids.add(String(worksAt));
-  for (const p of PLACES) if (notes[p.id] && placeIn(text)?.id === p.id) ids.add(p.id);
-  for (const p of PLACES) if (notes[p.id] && !ids.has(p.id) && p.id !== "home" && new RegExp(`\\b${p.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text.toLowerCase())) ids.add(p.id);
+  if (worksAt && notes[String(worksAt)] && spots.some(s => s.id === String(worksAt))) ids.add(String(worksAt));
+  for (const s of spots) if (notes[s.id] && matchSpot(text, [s])) ids.add(s.id);
   // 🏠 Your own place: both descriptions when she lives there or the talk is about the house.
   if (liveIn || /\b(house|home|place|apartment|yard|porch|kitchen|living room|bedroom)\b/i.test(text)) for (const h of HOME_SIDES) if (notes[h.id]) ids.add(h.id);
-  const mine = await customPlaces(userId);
-  for (const c of mine) if (notes[c.id] && nameIn(c.name, text)) ids.add(c.id);
-  const nameOf = (id: string) => spotById(id)?.name || mine.find(c => c.id === id)?.name || id;
-  const lines = [...ids].slice(0, 5).map(id => `- ${nameOf(id)}: ${notes[id].slice(0, PLACE_NOTE_MAX)}`);
-  return lines.length ? `📍 LOCAL SPOTS — how the owner describes them. Use these details when talking about where someone is or where you could go, and never contradict them:\n${lines.join("\n")}` : "";
+  const nameOf = (id: string) => spots.find(s => s.id === id)?.name || spotById(id)?.name || id;
+  const detail = [...ids].slice(0, 5).map(id => `- ${nameOf(id)}: ${notes[id].slice(0, PLACE_NOTE_MAX)}`);
+  const around = spots.map(s => notes[s.id] ? `${s.name} (${notes[s.id].slice(0, 100)})` : s.name).join(", ").slice(0, 1800);
+  return [
+    around ? `📍 PLACES AROUND HERE — you both know these local spots and can bring them up, suggest going to one, or talk about them like a local: ${around}.` : "",
+    detail.length ? `📍 MORE ABOUT THE ONES IN PLAY — how the owner describes them. Use these details, and never contradict them:\n${detail.join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
 }
 
 // ➕ Spots you add yourself: a name and an emoji. They get photos, a description and chat details like the built-in ones.

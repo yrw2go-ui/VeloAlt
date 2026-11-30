@@ -1106,8 +1106,8 @@ function WorkWeek({ male = false, attire, setAttire, days, setDays, start, setSt
   worksAt: string; setWorksAt: (v: string) => void;
 }) {
   // ➕ The places you added yourself (Settings → Admin → Place photos) can be a workplace too.
-  const [mine, setMine] = useState<{ id: string; name: string; emoji: string }[]>([]);
-  useEffect(() => { data<{ places: { id: string; name: string; emoji: string; custom?: boolean }[] }>("places.get").then(r => setMine((r.places || []).filter(p => p.custom))).catch(() => {}); }, []);
+  const [spots, setSpots] = useState<{ id: string; name: string; emoji: string }[]>(() => PLACES.filter(p => !p.away && p.id !== "home").map(p => ({ id: p.id, name: p.name, emoji: p.emoji })));
+  useEffect(() => { data<{ places: { id: string; name: string; emoji: string; builtin?: boolean; custom?: boolean; away?: boolean; hidden?: boolean }[] }>("places.get").then(r => setSpots((r.places || []).filter(p => (p.builtin || p.custom) && !p.away && !p.hidden))).catch(() => {}); }, []);
   const plus = (hhmm: string, h: number) => { if (!hhmm) return ""; const [a, b] = hhmm.split(":").map(Number); const t = (a * 60 + b + h * 60) % 1440; return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
   const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   return (
@@ -1116,8 +1116,7 @@ function WorkWeek({ male = false, attire, setAttire, days, setDays, start, setSt
       <label style={{ fontSize: 13, fontWeight: 700 }}>Works at
         <select value={worksAt} onChange={e => setWorksAt(e.target.value)} aria-label="Works at" data-testid="works-at" style={{ marginTop: 4, width: "100%" }}>
           <option value="">Somewhere else</option>
-          {PLACES.filter(p => !p.away && p.id !== "home").map(p => <option key={p.id} value={p.id}>{p.emoji} {p.name}</option>)}
-          {mine.map(p => <option key={p.id} value={p.id}>{p.emoji} {p.name}</option>)}
+          {spots.map(p => <option key={p.id} value={p.id}>{p.emoji} {p.name}</option>)}
         </select>
       </label>
       <label style={{ fontSize: 13, fontWeight: 700 }}>Work attire
