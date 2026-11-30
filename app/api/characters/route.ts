@@ -9,6 +9,7 @@ import { isValidTimeZone, localDate } from "../../lib/localTime";
 import { availableBrains, brainList } from "../../lib/models";
 import { whosOut } from "../../lib/whereabouts";
 import { placeById } from "../../lib/places";
+import { customPlaces } from "../../lib/placePhotos";
 import { retryChoices } from "../../lib/pickBrain";
 import { brainFor } from "../../lib/whichBrain";
 import { makeCharacter, usedNames } from "../../lib/makeCharacter";
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest) {
           start: hhmm(b.classStart), end: hhmm(b.classEnd),
         };
         if (!klass.start || !klass.end) { klass.start = ""; klass.end = ""; }
-        const worksAt = placeById(b.worksAt) ? String(b.worksAt) : "";
+        const worksAt = placeById(b.worksAt) || (await customPlaces(me)).some(s => s.id === String(b.worksAt || "")) ? String(b.worksAt) : "";
         const work = { attire: clean(b.workAttire, 400), days: [...new Set((Array.isArray(b.workDays) ? b.workDays : []).map(Number).filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6))] as number[], start: hhmm(b.workStart), end: hhmm(b.workEnd), part: b.partTime === true };
         if (!work.start || !work.end) { work.start = ""; work.end = ""; }
         const polyOk = romantic && b.polyOk === true, sapphic = romantic && b.sapphic === true, bigFollowing = b.bigFollowing === true, explicitOk = romantic && b.explicitOk === true;

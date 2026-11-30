@@ -9,6 +9,7 @@ import { sql } from "./db";
 import { localDate, zonedParts } from "./localTime";
 import { workNow } from "./work";
 import { placeById, placeOpen, type Place } from "./places";
+import { customPlaces } from "./placePhotos";
 
 export type Whereabouts = {
   id: string; name: string; portrait_url: string | null;
@@ -30,6 +31,9 @@ const clock12 = (hhmm: string) => {
 export async function whosOut(userId: string, now = Date.now()): Promise<Whereabouts[]> {
   const [u] = await sql()`select coalesce(nullif(time_zone, ''), 'America/Chicago') as tz from users where id = ${userId}`;
   const mine = String(u?.tz || "America/Chicago");
+  // ➕ Spots you added yourself count as workplaces too (always open).
+  const mineSpots = await customPlaces(userId).catch(() => []);
+  const spotOf = (id: unknown): Place | null => placeById(id) || (mineSpots.find(s => s.id === String(id || "")) ? { id: String(id), name: mineSpots.find(s => s.id === String(id))!.name, emoji: mineSpots.find(s => s.id === String(id))!.emoji, open: "", close: "" } : null);
   const chars = await sql()`select c.id, c.name, c.time_zone, c.local, c.lives_in, c.works_at, c.work_days, c.work_start, c.work_end,
       c.part_time, c.school, c.class_days, c.class_start, c.class_end, f.url as portrait_url
     from chat_characters c left join velo_files f on f.id = c.portrait_file_id
@@ -67,7 +71,7 @@ export async function whosOut(userId: string, now = Date.now()): Promise<Whereab
     }
     // 💼 At work. If her workplace is one of the local spots, she's somewhere you could walk into —
     // but only while the place itself is open, so a closed shop never has someone standing in it.
-    const p: Place | null = placeById(c.works_at);
+    const p: Place | null = spotOf(c.works_at);
     const open = p ? placeOpen(p, hhmm, t.month) : true;
     out.push({
       ...base, where: "work",

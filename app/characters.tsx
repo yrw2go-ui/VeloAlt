@@ -4,7 +4,7 @@
 // portrait (Atlas Cloud Seedream). Every character follows Velo's safety rules.
 import { useEffect, useRef, useState } from "react";
 import { useBack } from "./lib/back";
-import { api, uploadCharacterPicture } from "./lib/api";
+import { api, data, uploadCharacterPicture } from "./lib/api";
 import { confirmAsk } from "./lib/dialog";
 import { localConflict } from "./lib/local";
 import { VeloAvatar } from "./avatar";
@@ -1105,6 +1105,9 @@ function WorkWeek({ male = false, attire, setAttire, days, setDays, start, setSt
   attire: string; setAttire: (v: string) => void; days: number[]; setDays: (v: number[]) => void; start: string; setStart: (v: string) => void; end: string; setEnd: (v: string) => void; part: boolean; setPart: (v: boolean) => void;
   worksAt: string; setWorksAt: (v: string) => void;
 }) {
+  // ➕ The places you added yourself (Settings → Admin → Place photos) can be a workplace too.
+  const [mine, setMine] = useState<{ id: string; name: string; emoji: string }[]>([]);
+  useEffect(() => { data<{ places: { id: string; name: string; emoji: string; custom?: boolean }[] }>("places.get").then(r => setMine((r.places || []).filter(p => p.custom))).catch(() => {}); }, []);
   const plus = (hhmm: string, h: number) => { if (!hhmm) return ""; const [a, b] = hhmm.split(":").map(Number); const t = (a * 60 + b + h * 60) % 1440; return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
   const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   return (
@@ -1114,6 +1117,7 @@ function WorkWeek({ male = false, attire, setAttire, days, setDays, start, setSt
         <select value={worksAt} onChange={e => setWorksAt(e.target.value)} aria-label="Works at" data-testid="works-at" style={{ marginTop: 4, width: "100%" }}>
           <option value="">Somewhere else</option>
           {PLACES.filter(p => !p.away && p.id !== "home").map(p => <option key={p.id} value={p.id}>{p.emoji} {p.name}</option>)}
+          {mine.map(p => <option key={p.id} value={p.id}>{p.emoji} {p.name}</option>)}
         </select>
       </label>
       <label style={{ fontSize: 13, fontWeight: 700 }}>Work attire
