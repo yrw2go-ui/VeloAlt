@@ -14,6 +14,7 @@ import { awayFor, awayText, myPhotos } from "../../lib/picagram";
 import { cleanTags } from "../../lib/text";
 import { deleteMessages } from "../../lib/forget";
 import { missingSchema, sql } from "../../lib/db";
+import { upcoming, addEvent, updateEvent, deleteEvent } from "../../lib/events";
 import { resolveCaller } from "../../lib/caller";
 import { allow } from "../../lib/rateLimit";
 import { isValidTimeZone, localDate, zonedParts } from "../../lib/localTime";
@@ -881,6 +882,23 @@ export async function POST(req: NextRequest) {
         await db`update velo_reminders set status = 'dismissed' where id = ${id} and user_id = ${me}`;
         return NextResponse.json({ ok: true });
 
+      // 📅 The To-do list's events: yours, plus the plans made in chat.
+      case "events.list": {
+        const today = /^\d{4}-\d{2}-\d{2}$/.test(String(b.today || "")) ? String(b.today) : new Date().toISOString().slice(0, 10);
+        return NextResponse.json({ events: await upcoming(me, today) });
+      }
+      case "events.add": {
+        try { await addEvent(me, b); } catch (e) { return bad(e instanceof Error ? e.message : "Couldn't add it."); }
+        return NextResponse.json({ ok: true });
+      }
+      case "events.update": {
+        try { if (!(await updateEvent(me, b.source, String(b.id || ""), b))) return bad("That event wasn't found."); } catch (e) { return bad(e instanceof Error ? e.message : "Couldn't save it."); }
+        return NextResponse.json({ ok: true });
+      }
+      case "events.delete": {
+        if (!(await deleteEvent(me, b.source, String(b.id || "")))) return bad("That event wasn't found.");
+        return NextResponse.json({ ok: true });
+      }
       case "tasks.list": {
         const rows = await db`select id, text, due_date::text as due_date, done from velo_tasks
           where user_id = ${me} and (done = false or done_at > now() - interval '1 day') order by created_at limit 100`;
