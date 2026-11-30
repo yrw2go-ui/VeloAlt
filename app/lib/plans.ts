@@ -107,13 +107,23 @@ export async function planNow(userId: string, tz: string): Promise<Plan | null> 
     order by p.at_time nulls last limit 5`;
   for (const r of rows) {
     const at = String(r.at_time || "");
-    // With a time: from then on. Without one: from 9am, the way the day's nudge already works.
-    if (at ? now < at : hour < 9) continue;
+    // ⏰ Only for a plan with a time, and only from a few minutes before it: the pop-up is for the moment, not the morning.
+    // (A plan with no time still shows as a card in the chat, and the day's push still goes out.)
+    if (!at || now < minutesBefore(at, POPUP_LEAD)) continue;
     return { id: String(r.id), title: String(r.title), details: String(r.details), day: String(r.day), time: at,
       kind: (r.kind === "person" ? "person" : "video") as PlanKind, character_id: String(r.character_id), who: String(r.name), portrait: r.portrait ? String(r.portrait) : null };
   }
   return null;
 }
+
+/** How many minutes before its time the "It's time" pop-up may appear. */
+const POPUP_LEAD = 10;
+/** HH:MM, this many minutes earlier (not before midnight). */
+const minutesBefore = (hhmm: string, mins: number) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  const t = Math.max(0, h * 60 + m - mins);
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+};
 
 /** 🙈 Not now: don't ask about this one again today. */
 export async function planLater(userId: string, planId: string): Promise<boolean> {
