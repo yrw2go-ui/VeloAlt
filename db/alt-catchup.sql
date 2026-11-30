@@ -59,3 +59,6 @@ create table if not exists todo_events (
   created_at timestamptz not null default now()
 );
 create index if not exists todo_events_user_idx on todo_events (user_id, day);
+
+-- 🏷️ 118: optional labels on place photos.
+alter table users add column if not exists place_labels jsonb not null default '{}'::jsonb;
