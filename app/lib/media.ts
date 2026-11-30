@@ -531,6 +531,17 @@ export async function resendDue(userId: string | null = null, max = 5): Promise<
   return rows.length;
 }
 
+/** ✕ Stop: whatever is still being tried for this one — the retries on the picture service, the resend later — is cancelled.
+ *  It stays as a photo that didn't send, so they can still press Try again by hand. */
+export async function cancelMedia(userId: string, id: string): Promise<Media | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const rows = await sql()`update velo_media set status = 'failed', error = 'stopped', resend_at = null, resent = true, claimed_at = null
+    where id = ${id} and user_id = ${userId} and status in ('working', 'failed') returning id`;
+  if (!rows.length) return null;
+  const r = await getMedia(userId, id);
+  return r ? view(r) : null;
+}
+
 /** Background sweep: checks their oldest unfinished photos/videos. */
 export async function sweepMedia(userId: string, max = 4): Promise<Media[]> {
   await resendDue(userId).catch(e => console.error("media: resend", e instanceof Error ? e.message : e));

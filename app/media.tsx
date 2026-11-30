@@ -136,6 +136,13 @@ function OfferCard({ m, who, big, onAnswer, choose }: { m: Media; who: string; b
 function Failed({ m, onRetried }: { m: Media; onRetried?: (m: Media) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [stopped, setStopped] = useState(false);
+  const stop = async () => {
+    setBusy(true); setErr("");
+    try { await data("media.cancel", { id: m.id }); setStopped(true); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't stop it."); }
+    setBusy(false);
+  };
   const retry = async () => {
     setBusy(true); setErr("");
     try { const r = await data<{ media: Media }>("media.retry", { id: m.id }); onRetried?.(r.media); }
@@ -143,7 +150,8 @@ function Failed({ m, onRetried }: { m: Media; onRetried?: (m: Media) => void }) 
   };
   return (
     <div className="muted" data-testid="media-failed" onClick={e => e.stopPropagation()} style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <span>📵 That {m.kind === "image" ? "photo" : "video"} didn&apos;t send.</span>
+      <span>📵 That {m.kind === "image" ? "photo" : "video"} didn&apos;t send.{stopped ? " It won't be tried again." : ""}</span>
+      {!stopped && <button type="button" className="ghost" onClick={stop} disabled={busy} aria-label="Stop trying to send it" title="Stop trying" data-testid="media-stop" style={{ padding: "2px 8px", fontSize: 13 }}>✕</button>}
       {onRetried && <button type="button" className="ghost" onClick={retry} disabled={busy} data-testid="media-retry" style={{ padding: "4px 10px", fontSize: 13 }}>{busy ? "Trying…" : "↻ Try again"}</button>}
       {err && <span style={{ color: "var(--bad)" }}>{err}</span>}
     </div>
@@ -157,12 +165,16 @@ function MediaShown({ media, onReady, onFailed, onRetried, big = false }: { medi
   // It used to leave a blank space under the message with no way to ask for it again.
   const [broken, setBroken] = useState(false);
   const [tries, setTries] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
   if (m.status === "failed") return <Failed m={m} onRetried={onRetried} />;
   if (m.status !== "done" || !m.url) return (
     <div data-testid="media-working" style={{ width: big ? "min(80vw, 320px)" : 220, aspectRatio: "2 / 3", maxHeight: "min(50dvh, 420px)", borderRadius: 14, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, textAlign: "center", fontSize: 13, background: "linear-gradient(135deg, rgba(124,140,255,.18), rgba(236,72,153,.14))", animation: "mediaPulse 1.8s ease-in-out infinite" }}>
       <span style={{ fontSize: 28 }}>{m.kind === "image" ? "📸" : "🎬"}</span>
       <span>{m.kind === "image" ? "Sending a photo…" : "Making a video…"}</span>
       <span className="muted" style={{ fontSize: 11 }}>{m.kind === "image" ? "about a minute" : "a few minutes"}</span>
+      {onRetried && <button type="button" className="ghost" aria-label="Stop and cancel retries" title="Stop" data-testid="media-cancel" disabled={cancelling}
+        onClick={async () => { setCancelling(true); try { onRetried((await data<{ media: Media }>("media.cancel", { id: m.id })).media); } catch { setCancelling(false); } }}
+        style={{ padding: "2px 10px", fontSize: 13 }}>✕ Stop</button>}
       <style>{`@keyframes mediaPulse { 0%,100% { opacity: .75 } 50% { opacity: 1 } }`}</style>
     </div>
   );
