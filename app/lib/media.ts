@@ -245,7 +245,13 @@ export async function startMedia(userId: string, input: unknown, ctx: { characte
 
   const [u] = await sql()`select video_model, image_model, image_models, prompt_words from users where id = ${userId}`;
   const w = wordsOf(u); // 📝 Settings → Photo wording: theirs if they changed it, else the default.
-  const withMe = a.with_me === true;
+  // 🙋 Her own picture: when it says it's her or a selfie ("JJ in…", "me at the beach") but the with_me flag was left off,
+  // it's still her — otherwise it's made from words alone and comes out as a stranger. Not when someone else is named,
+  // for a peek, or for a Picagram post.
+  const nobodyElse = !a.of_person && !(typeof a.of_stranger === "string" && a.of_stranger.trim()) && !ctx.other && !ctx.people?.length && !ctx.peek && !ctx.pica && a.with_me !== false;
+  const saysHer = !!ctx.who && new RegExp(`\\b${ctx.who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(desc);
+  const saysMe = /\b(selfie|myself|of me|me (at|in|on|with|and|by|outside|inside)|i'm|i am)\b/i.test(desc);
+  const withMe = a.with_me === true || (nobodyElse && ctx.refs.length > 0 && (saysHer || saysMe));
   // 👥 Someone else they know of can be in it (her references first), with or without them.
   const o = ctx.other;
   // 📸 Same moment as her last photo (same day, place, outfit): that photo leads the references.
@@ -333,13 +339,45 @@ export async function launch(id: string, kind: "image" | "video", model: string,
 }
 
 /** They said yes to an offered photo/video: make it now. */
-export async function acceptMedia(userId: string, id: string): Promise<Media | null> {
+/** ☑️ The "Use reference photos" box on an offer: shown for a picture of her or of someone else she knows in your 1:1 chat — never
+ *  for one with you in it (it carries your own photos), a group, or a Picagram or peek picture. Ticked when it carries reference photos. */
+async function refsChoice(userId: string, r: { kind?: unknown; refs?: unknown; character_id?: unknown; peek?: unknown; pica?: unknown }): Promise<{ choice: boolean; on: boolean }> {
+  const refs = ((r.refs || []) as string[]).map(String);
+  if (r.kind !== "image" || !r.character_id || r.peek || r.pica) return { choice: false, on: false };
+  const mine = refs.length ? await sql()`select url from velo_files where user_id = ${userId} and kind = 'bio'` : [];
+  if (mine.some(f => refs.includes(String(f.url)))) return { choice: false, on: false };
+  return { choice: true, on: refs.length > 0 };
+}
+
+/** What the offer card needs: whether to show the box, and whether it starts ticked. */
+export async function offerChoice(userId: string, id: string): Promise<{ choice: boolean; on: boolean }> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { choice: false, on: false };
+  const [r] = await sql()`select kind, refs, character_id, peek, pica from velo_media where id = ${id} and user_id = ${userId} and status = 'offered'`;
+  return r ? refsChoice(userId, r) : { choice: false, on: false };
+}
+
+export async function acceptMedia(userId: string, id: string, useRefs?: boolean): Promise<Media | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const [r] = await sql()`update velo_media set status = 'working', created_at = now() where id = ${id} and user_id = ${userId} and status = 'offered'
-    returning id, kind, model, prompt, refs, description`;
+    returning id, kind, model, prompt, refs, description, character_id, peek, pica`;
   if (!r) return null;
+  // ☑️ Their say on the reference photos: off sends none; on, for a picture that had none, uses hers.
+  let refs = ((r.refs || []) as string[]).map(String), model = String(r.model);
+  if (typeof useRefs === "boolean" && (await refsChoice(userId, r)).choice) {
+    if (!useRefs) refs = [];
+    else if (!refs.length) {
+      const { getCharacter, referenceUrls } = await import("./characters");
+      const c = await getCharacter(String(r.character_id));
+      refs = c ? (await referenceUrls(c)).slice(0, 4) : [];
+    }
+    if (refs.length !== ((r.refs || []) as string[]).length) {
+      const [u] = await sql()`select image_model, image_models from users where id = ${userId}`;
+      model = imageModelFor(u?.image_model, u?.image_models, refs.length > 0).model;
+      await sql()`update velo_media set refs = ${refs}, model = ${model} where id = ${id}`;
+    }
+  }
   await sql()`update velo_messages set content = ${mediaNote(r.kind, "working", r.description, null, r.subject)} where media_id = ${id} and user_id = ${userId}`;
-  return await launch(String(r.id), r.kind, String(r.model), String(r.prompt), (r.refs || []) as string[], r.description);
+  return await launch(String(r.id), r.kind, model, String(r.prompt), refs, r.description);
 }
 /** They said no thanks: nothing is made, and they know. */
 export async function declineMedia(userId: string, id: string): Promise<Media | null> {

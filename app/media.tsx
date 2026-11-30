@@ -84,21 +84,28 @@ export function useMedia(initial: Media, onReady?: (m: Media) => void, onFailed?
 const fit = { display: "block", width: "100%", maxHeight: "min(62dvh, 560px)", height: "auto", objectFit: "contain", borderRadius: 14, margin: "0 auto", background: "#000" } as const;
 
 /** The photo/video itself (or its placeholder). */
-export function MediaView({ media, onReady, onFailed, onAnswer, big = false, who = "Velo" }: { media: Media; onReady?: (m: Media) => void; onFailed?: () => void; onAnswer?: (m: Media) => void; big?: boolean; who?: string }) {
+export function MediaView({ media, onReady, onFailed, onAnswer, big = false, who = "Velo", choose = false }: { media: Media; onReady?: (m: Media) => void; onFailed?: () => void; onAnswer?: (m: Media) => void; big?: boolean; who?: string; choose?: boolean }) {
   const [cur, setCur] = useState(media);
   // 📸 Offered on their own: nothing is made until they accept.
-  if (cur.status === "offered" || cur.status === "declined") return <OfferCard m={cur} who={who} big={big} onAnswer={x => { setCur(x); onAnswer?.(x); }} />;
+  if (cur.status === "offered" || cur.status === "declined") return <OfferCard m={cur} who={who} big={big} choose={choose} onAnswer={x => { setCur(x); onAnswer?.(x); }} />;
   return <MediaShown key={cur.id + cur.status} media={cur} onRetried={setCur} onReady={onReady} onFailed={onFailed} big={big} />;
 }
 
 /** "Mira wants to send you a photo: 'my view from the balcony'" — Accept / No thanks. */
-function OfferCard({ m, who, big, onAnswer }: { m: Media; who: string; big: boolean; onAnswer: (m: Media) => void }) {
+function OfferCard({ m, who, big, onAnswer, choose }: { m: Media; who: string; big: boolean; onAnswer: (m: Media) => void; choose?: boolean }) {
+  // ☑️ "Use reference photos": ticked when the picture carries some (of her, or of someone she knows), unticked when it's made from words alone.
+  const [info, setInfo] = useState<{ choice: boolean; on: boolean } | null>(null);
+  const [useRefs, setUseRefs] = useState(true);
+  useEffect(() => {
+    if (!choose || m.status !== "offered") return;
+    data<{ choice: boolean; on: boolean }>("media.offerinfo", { id: m.id }).then(r => { setInfo(r); setUseRefs(r.on); }).catch(() => {});
+  }, [choose, m.id, m.status]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const what = m.kind === "image" ? "photo" : "video";
   const answer = async (yes: boolean) => {
     setBusy(true); setErr("");
-    try { onAnswer((await data<{ media: Media }>(yes ? "media.accept" : "media.decline", { id: m.id })).media); }
+    try { onAnswer((await data<{ media: Media }>(yes ? "media.accept" : "media.decline", yes && info?.choice ? { id: m.id, useRefs } : { id: m.id })).media); }
     catch (e) { setErr(e instanceof Error ? e.message : "Try again."); setBusy(false); }
   };
   return (
@@ -107,6 +114,12 @@ function OfferCard({ m, who, big, onAnswer }: { m: Media; who: string; big: bool
         background: m.status === "offered" ? "linear-gradient(135deg, rgba(124,140,255,.16), rgba(236,72,153,.12))" : "var(--surface2, #1f2937)", color: big ? "#fff" : "var(--text)" }}>
       <div style={{ fontWeight: 700, fontSize: 14 }}>{m.kind === "image" ? "📸" : "🎬"} {who} wants to send you a {what}</div>
       {m.description && <div style={{ fontSize: 13, opacity: 0.85, fontStyle: "italic" }}>“{m.description}”</div>}
+      {m.status === "offered" && info?.choice && (
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }} data-testid="offer-use-refs">
+          <input type="checkbox" checked={useRefs} onChange={e => setUseRefs(e.target.checked)} disabled={busy} style={{ width: 18, height: 18, accentColor: "var(--accent)" }} />
+          Use reference photos
+        </label>
+      )}
       {m.status === "offered" ? (
         <div className="row" style={{ gap: 8 }}>
           <button className="btn" disabled={busy} onClick={() => answer(true)} data-testid="offer-accept" style={{ flex: 1, padding: "8px 12px" }}>Accept</button>
