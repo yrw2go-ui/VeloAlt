@@ -9,7 +9,7 @@ import { sql } from "./db";
 import { localDate, zonedParts } from "./localTime";
 import { workNow } from "./work";
 import { placeById, placeOpen, type Place } from "./places";
-import { customPlaces } from "./placePhotos";
+import { customPlaces, placeOverrides } from "./placePhotos";
 
 export type Whereabouts = {
   id: string; name: string; portrait_url: string | null;
@@ -33,7 +33,13 @@ export async function whosOut(userId: string, now = Date.now()): Promise<Whereab
   const mine = String(u?.tz || "America/Chicago");
   // ➕ Spots you added yourself count as workplaces too (always open).
   const mineSpots = await customPlaces(userId).catch(() => []);
-  const spotOf = (id: unknown): Place | null => placeById(id) || (mineSpots.find(s => s.id === String(id || "")) ? { id: String(id), name: mineSpots.find(s => s.id === String(id))!.name, emoji: mineSpots.find(s => s.id === String(id))!.emoji, open: "", close: "" } : null);
+  const ovs = await placeOverrides(userId).catch(() => ({} as Awaited<ReturnType<typeof placeOverrides>>));
+  const spotOf = (id: unknown): Place | null => {
+    const b = placeById(id);
+    if (b) return ovs[b.id]?.hidden ? null : { ...b, name: ovs[b.id]?.name || b.name };
+    const own = mineSpots.find(s => s.id === String(id || ""));
+    return own ? { id: own.id, name: own.name, emoji: own.emoji, open: "", close: "" } : null;
+  };
   const chars = await sql()`select c.id, c.name, c.time_zone, c.local, c.lives_in, c.works_at, c.work_days, c.work_start, c.work_end,
       c.part_time, c.school, c.class_days, c.class_start, c.class_end, f.url as portrait_url
     from chat_characters c left join velo_files f on f.id = c.portrait_file_id

@@ -43,3 +43,6 @@ alter table users add column if not exists place_notes jsonb not null default '{
 
 -- 📍 115: local spots you add yourself.
 alter table users add column if not exists custom_places jsonb not null default '[]'::jsonb;
+
+-- 📍 116: renamed or removed built-in local spots.
+alter table users add column if not exists place_overrides jsonb not null default '{}'::jsonb;
