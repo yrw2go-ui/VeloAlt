@@ -566,7 +566,7 @@ export function UsageCard() {
 
 type CommentGroup = { key: string; label: string; about: string; lines: string[] };
 
-type SpotPhotos = { id: string; name: string; emoji: string; note: string; custom?: boolean; builtin?: boolean; hidden?: boolean; original?: string; photos: { id: string; url: string; thumb_url: string | null }[] };
+type SpotPhotos = { id: string; name: string; emoji: string; note: string; custom?: boolean; builtin?: boolean; hidden?: boolean; original?: string; photos: { id: string; url: string; thumb_url: string | null; label: string }[] };
 
 /** 📍 Settings → Admin → Place photos: up to 4 reference photos for each local spot (front of the
  *  building, the inside…). When a picture is set at that spot they're used so it looks like the place. */
@@ -597,6 +597,15 @@ export function PlacesCard() {
     setBusy(placeId); setErr("");
     try { setPlaces((await data<{ places: SpotPhotos[] }>("places.note", { placeId, note: now })).places || []); setNotes(n => { const { [placeId]: _, ...rest } = n; return rest; }); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't save it."); }
+    setBusy("");
+  };
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const saveLabel = async (placeId: string, fileId: string, was: string) => {
+    const now = (labels[fileId] ?? was).trim();
+    if (busy || now === was) return;
+    setBusy(placeId); setErr("");
+    try { setPlaces((await data<{ places: SpotPhotos[] }>("places.label", { fileId, label: now })).places || []); setLabels(l => { const { [fileId]: _, ...rest } = l; return rest; }); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't save the label."); }
     setBusy("");
   };
   const [editing, setEditing] = useState<string | null>(null);
@@ -678,11 +687,16 @@ export function PlacesCard() {
                 style={{ width: "100%", resize: "vertical", fontSize: 13 }} />
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
                 {p.photos.map(ph => (
-                  <div key={ph.id} style={{ position: "relative", aspectRatio: "1", borderRadius: 8, overflow: "hidden", background: "var(--surface2)" }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={ph.thumb_url || ph.url} alt={`${p.name} reference`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                    <button onClick={() => void remove(p.id, ph.id)} aria-label="Remove photo" disabled={!!busy}
-                      style={{ position: "absolute", top: 2, right: 2, width: 22, height: 22, borderRadius: 999, border: "none", background: "rgba(0,0,0,0.65)", color: "#fff", cursor: "pointer", fontSize: 12, padding: 0 }}>✕</button>
+                  <div key={ph.id} style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                    <div style={{ position: "relative", aspectRatio: "1", borderRadius: 8, overflow: "hidden", background: "var(--surface2)" }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={ph.thumb_url || ph.url} alt={`${p.name} reference${ph.label ? `: ${ph.label}` : ""}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <button onClick={() => void remove(p.id, ph.id)} aria-label="Remove photo" disabled={!!busy}
+                        style={{ position: "absolute", top: 2, right: 2, width: 22, height: 22, borderRadius: 999, border: "none", background: "rgba(0,0,0,0.65)", color: "#fff", cursor: "pointer", fontSize: 12, padding: 0 }}>✕</button>
+                    </div>
+                    <input value={labels[ph.id] ?? ph.label} maxLength={40} placeholder="Label (optional)" aria-label="Photo label" data-testid={`photo-label-${ph.id}`}
+                      onChange={e => setLabels(l => ({ ...l, [ph.id]: e.target.value }))} onBlur={() => void saveLabel(p.id, ph.id, ph.label)}
+                      style={{ width: "100%", fontSize: 11, padding: "3px 5px", minWidth: 0 }} />
                   </div>
                 ))}
                 {p.photos.length < 4 && (

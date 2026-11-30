@@ -28,7 +28,7 @@ import { brainFor } from "../../lib/whichBrain";
 import { BACKUP_OPTIONS } from "../../lib/pickBrain";
 import { PERSONALITIES } from "../../lib/persona";
 import { deleteFile, ownFile } from "../../lib/files";
-import { placesWithPhotos, dropPlacePhoto, setPlaceNote, spotFor, addCustomPlace, removeCustomPlace, renamePlace, hideBuiltinPlace, placePhotoMap, PLACE_NOTE_MAX } from "../../lib/placePhotos";
+import { placesWithPhotos, dropPlacePhoto, setPlaceNote, spotFor, addCustomPlace, removeCustomPlace, renamePlace, hideBuiltinPlace, setPhotoLabel, PHOTO_LABEL_MAX, placePhotoMap, PLACE_NOTE_MAX } from "../../lib/placePhotos";
 import { roomForMore } from "../../lib/together";
 import { planLabel, isUrgent, tagged } from "../../lib/planTag";
 import { maybeInvite } from "../../lib/meetups";
@@ -146,6 +146,10 @@ export async function POST(req: NextRequest) {
       }
       case "places.hide": {
         if (!(await hideBuiltinPlace(me, String(b.placeId || ""), b.hidden !== false))) return bad("That place wasn't found.");
+        return NextResponse.json({ places: await placesWithPhotos(me) });
+      }
+      case "places.label": {
+        if (!(await setPhotoLabel(me, String(b.fileId || ""), scrub(String(b.label || "").replace(/\s+/g, " ").trim()).slice(0, PHOTO_LABEL_MAX)))) return bad("That photo wasn't found.");
         return NextResponse.json({ places: await placesWithPhotos(me) });
       }
       case "places.delete": {

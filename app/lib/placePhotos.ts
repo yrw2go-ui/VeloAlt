@@ -52,14 +52,15 @@ export async function dropPlacePhoto(userId: string, placeId: string, fileId: st
   return true;
 }
 
-export type PlaceWithPhotos = { id: string; name: string; emoji: string; note: string; custom?: boolean; builtin?: boolean; away?: boolean; hidden?: boolean; original?: string; photos: { id: string; url: string; thumb_url: string | null }[] };
+export type PlaceWithPhotos = { id: string; name: string; emoji: string; note: string; custom?: boolean; builtin?: boolean; away?: boolean; hidden?: boolean; original?: string; photos: { id: string; url: string; thumb_url: string | null; label: string }[] };
 
 /** Every spot with its photos, for Settings → Admin (removed built-ins come back flagged `hidden`). */
 export async function placesWithPhotos(userId: string): Promise<PlaceWithPhotos[]> {
   const map = await placePhotoMap(userId);
   const ids = Object.values(map).flat();
   const rows = ids.length ? await sql()`select id, url, thumb_url from velo_files where user_id = ${userId} and kind = 'place' and id = any(${ids}::uuid[])` : [];
-  const by = new Map(rows.map(r => [String(r.id), { id: String(r.id), url: String(r.url), thumb_url: r.thumb_url ? String(r.thumb_url) : null }]));
+  const labels = await photoLabels(userId);
+  const by = new Map(rows.map(r => [String(r.id), { id: String(r.id), url: String(r.url), thumb_url: r.thumb_url ? String(r.thumb_url) : null, label: labels[String(r.id)] || "" }]));
   const notes = await placeNotes(userId);
   const ov = await placeOverrides(userId);
   const entry = (id: string, name: string, emoji: string) => ({ id, name, emoji, note: notes[id] || "", photos: (map[id] || []).map(i => by.get(i)).filter((x): x is NonNullable<typeof x> => !!x) });
@@ -130,7 +131,7 @@ export function matchSpot<T extends { id: string; name: string }>(text: string, 
 }
 
 /** The reference photos for the spot a description names: { place, urls } or null. */
-export async function placeRefsFor(userId: string, desc: string): Promise<{ place: { name: string }; urls: string[] } | null> {
+export async function placeRefsFor(userId: string, desc: string): Promise<{ place: { name: string }; urls: string[]; labels: string[] } | null> {
   const named = matchSpot(desc, await spotList(userId));
   const spot = named || (() => { const side = homeSideIn(desc); return side ? spotById(side) : null; })();
   if (!spot) return null;
@@ -138,8 +139,13 @@ export async function placeRefsFor(userId: string, desc: string): Promise<{ plac
   if (!ids.length) return null;
   const rows = await sql()`select id, url from velo_files where user_id = ${userId} and kind = 'place' and id = any(${ids}::uuid[])`;
   const by = new Map(rows.map(r => [String(r.id), String(r.url)]));
-  const urls = ids.map(i => by.get(i)).filter((x): x is string => !!x);
-  return urls.length ? { place: { name: spot.name }, urls } : null;
+  const labels = await photoLabels(userId);
+  let photos = ids.map(i => ({ url: by.get(i), label: labels[i] || "" })).filter((x): x is { url: string; label: string } => !!x.url);
+  // 🏷️ A photo labelled "kitchen" is the one for a kitchen picture: when the words name a label, those lead,
+  // and photos labelled as something else are left out. Unlabelled ones always stay.
+  const hit = photos.filter(x => x.label && nameIn(x.label, desc));
+  if (hit.length) photos = [...hit, ...photos.filter(x => !x.label)];
+  return photos.length ? { place: { name: spot.name }, urls: photos.map(x => x.url), labels: photos.map(x => x.label) } : null;
 }
 
 export const PLACE_NOTE_MAX = 400;
@@ -222,3 +228,24 @@ export async function spotFor(userId: string, id: unknown): Promise<{ id: string
 }
 
 const nameIn = (name: string, text: string) => new RegExp(`\\b${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text.toLowerCase());
+
+// 🏷️ An optional label on each photo ("kitchen", "living room"): file id → label.
+export const PHOTO_LABEL_MAX = 40;
+
+export async function photoLabels(userId: string): Promise<Record<string, string>> {
+  const [u] = await sql()`select (to_jsonb(users)->>'place_labels') as p from users where id = ${userId}`;
+  let raw: unknown = u?.p;
+  if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { raw = {}; } }
+  const out: Record<string, string> = {};
+  if (raw && typeof raw === "object") for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === "string" && v.trim()) out[k] = v;
+  return out;
+}
+
+export async function setPhotoLabel(userId: string, fileId: string, label: string): Promise<boolean> {
+  const map = await placePhotoMap(userId);
+  if (!Object.values(map).some(ids => ids.includes(fileId))) return false;
+  const all = await photoLabels(userId);
+  if (label) all[fileId] = label; else delete all[fileId];
+  await sql()`update users set place_labels = ${JSON.stringify(all)}::jsonb, updated_at = now() where id = ${userId}`;
+  return true;
+}

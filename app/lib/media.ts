@@ -265,7 +265,12 @@ export async function startMedia(userId: string, input: unknown, ctx: { characte
   // so the picture looks like the real place. Not for raw (exactly as written) or video.
   const spot = kind === "image" && !ctx.raw ? await placeRefsFor(userId, desc).catch(() => null) : null;
   const placeRefs = spot ? spot.urls.slice(0, Math.max(0, 4 - refs.length)) : [];
-  const placeNote = spot && placeRefs.length ? `Reference image${placeRefs.length > 1 ? `s ${refs.length + 1}–${refs.length + placeRefs.length} show` : ` ${refs.length + 1} shows`} ${spot.place.name}; keep the setting looking like it. ` : "";
+  const placeLabels = spot ? spot.labels.slice(0, placeRefs.length) : [];
+  const placeNote = spot && placeRefs.length
+    ? (placeLabels.some(Boolean)
+      ? `${spot.place.name}: ${placeRefs.map((_, i) => `reference image ${refs.length + i + 1}${placeLabels[i] ? ` is the ${placeLabels[i]}` : " shows it too"}`).join(", ")}; keep the setting looking like them. `
+      : `Reference image${placeRefs.length > 1 ? `s ${refs.length + 1}–${refs.length + placeRefs.length} show` : ` ${refs.length + 1} shows`} ${spot.place.name}; keep the setting looking like it. `)
+    : "";
   let at = 0;
   const groupSubject = people ? `${people.length} people in this picture: ${people.map(p => p.name).join(", ")}. ` + people.map((p, i) => {
     const n = Math.min(per[i].length, Math.max(0, 4 - at)); const from = at + 1; at += n;
