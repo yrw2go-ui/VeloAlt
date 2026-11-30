@@ -245,7 +245,13 @@ export async function startMedia(userId: string, input: unknown, ctx: { characte
 
   const [u] = await sql()`select video_model, image_model, image_models, prompt_words from users where id = ${userId}`;
   const w = wordsOf(u); // 📝 Settings → Photo wording: theirs if they changed it, else the default.
-  const withMe = a.with_me === true;
+  // 🙋 Her own picture: when it says it's her or a selfie ("JJ in…", "me at the beach") but the with_me flag was left off,
+  // it's still her — otherwise it's made from words alone and comes out as a stranger. Not when someone else is named,
+  // for a peek, or for a Picagram post.
+  const nobodyElse = !a.of_person && !(typeof a.of_stranger === "string" && a.of_stranger.trim()) && !ctx.other && !ctx.people?.length && !ctx.peek && !ctx.pica && a.with_me !== false;
+  const saysHer = !!ctx.who && new RegExp(`\\b${ctx.who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(desc);
+  const saysMe = /\b(selfie|myself|of me|me (at|in|on|with|and|by|outside|inside)|i'm|i am)\b/i.test(desc);
+  const withMe = a.with_me === true || (nobodyElse && ctx.refs.length > 0 && (saysHer || saysMe));
   // 👥 Someone else they know of can be in it (her references first), with or without them.
   const o = ctx.other;
   // 📸 Same moment as her last photo (same day, place, outfit): that photo leads the references.
