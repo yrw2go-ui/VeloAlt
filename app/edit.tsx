@@ -10,6 +10,10 @@ export function EditSheet({ who, value, busy, onChange, onSave, onClose, testid 
   useBack(true, onClose);
   return (
     <div role="dialog" aria-modal="true" data-testid={testid} onClick={e => e.stopPropagation()}
+      // ✂️ The sheet sits inside the message it edits, so a long press or a right-click here used to be taken by that message
+      // (as "select this message") before the phone could offer Select all / Copy / Paste. Keep those inside the sheet.
+      onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onContextMenu={e => e.stopPropagation()}
+      onTouchStart={e => e.stopPropagation()} onTouchMove={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()}
       style={{ position: "fixed", inset: 0, bottom: "var(--nav-h)", background: "var(--bg)", zIndex: 2800, display: "flex", flexDirection: "column" }}>
       <div className="row" style={{ gap: 8, padding: "10px 12px", borderBottom: "1px solid var(--border)", alignItems: "center" }}>
         <button className="ghost" data-testid={`${testid}-cancel`} onClick={onClose} style={{ padding: "6px 12px", fontSize: 14 }}>Cancel</button>
