@@ -141,7 +141,7 @@ const NOTE_ECHO = /[([*]\s*(?:i|she|he|they)?\s*reacted\s*([^\s)\]*]+)\s*(?:to\s
 
 /** Velo, or (with `character`) one of the characters: same chats, calls and memory flow, but in the
  *  character's own voice, with only their own memory of this person and no Velo tools. */
-export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?: boolean; mode: Mode; messages: Turn[]; timeZone?: unknown; name?: string; goal?: string; toName?: string; character?: Character | null; origin?: string; promise?: string; noFallback?: boolean; group?: { others: string[]; scene?: { title: string; details: string; time?: string } | null; banter?: boolean; inPerson?: string | null; catchUp?: string; private?: boolean } }): Promise<AskResult> {
+export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?: boolean; mode: Mode; messages: Turn[]; timeZone?: unknown; name?: string; goal?: string; toName?: string; character?: Character | null; origin?: string; promise?: string; extra?: string; noFallback?: boolean; group?: { others: string[]; scene?: { title: string; details: string; time?: string } | null; banter?: boolean; inPerson?: string | null; catchUp?: string; private?: boolean } }): Promise<AskResult> {
   const { mode } = opts;
   const ch = opts.character || null;
   const cid = ch?.id || null;
@@ -327,6 +327,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
         ch && mode !== "remember" && mode !== "memo" && !group ? await plansNote(caller.userId, ch.id, today.date).catch(() => "") : "",
         ch && mode !== "remember" && mode !== "memo" && !opts.promise ? await promisesNote(caller.userId, ch.id, today.tz).catch(() => "") : "",
         opts.promise ? `WHAT YOU PROMISED: ${opts.promise}` : "",
+        opts.extra || "",
         ch ? "YOUR HISTORY TOGETHER: lines starting with 🎬 are things you two actually did together, 🎥 are video chats you spent together, and 🧍 mark when you were together in person. All of them are real shared memories — bring them up, tease about them, look back on them." : "",
         mode === "chat" ? REACT_HINT : "",
         mode === "chat" && !opts.sendPhoto && opts.messages.at(-1)?.role === "user" && reactsThisTime(String(lastSaid), !!opts.messages.at(-1)?.fileId, Math.random()) ? REACT_NOW : "",

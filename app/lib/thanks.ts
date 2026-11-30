@@ -5,6 +5,7 @@
 // photo looks is hers: her own face, what she'd actually have on, and her sliders.
 import { sql } from "./db";
 import { writeText } from "./llm";
+import { askVelo, type Turn } from "./brain";
 import { brainFor } from "./whichBrain";
 import { scrub } from "./secrets";
 import { startMedia, mediaNote, MediaError } from "./media";
@@ -26,12 +27,21 @@ export async function thankThem(userId: string, ch: Character, what: string, kin
   const discreet = isDiscreetGift(g);
   const take = discreet ? takeOn({ romantic, closeness, flirty: t.flirty || 0, happy: 60 }) : null;
   const privately = take ? discreetNote(take, them, romantic) : "";
-  const text = await writeText(await brainFor(userId),
-    `You are ${ch.name}. ${ch.personality || ""}
+  const system = `You are ${ch.name}. ${ch.personality || ""}
 ${them} has just sent you ${what}${g?.team ? " — gear for the team you actually follow or play for, whichever that is from who you are" : ""}${g?.theirs ? " — and it's YOUR usual: the exact drink or the exact food you actually order, name it, not a stock answer and not tacos unless tacos are genuinely your thing" : ""}${note ? ` with a note: "${note}"` : ""}. Write the message you'd send them the second it arrived — on your phone, straight away, nothing else going on.
 One or two short lines, your own voice, the way you actually text. Be pleased in the way YOU would be (delighted, winding them up, playing it cool, a bit overwhelmed, teasing them for spoiling you). Say something about the thing itself, not "thank you for the gift". Never mention a price, never call it a transaction, never grovel.${romantic && t.flirty >= 4 ? " Flirty is fine." : ""}${privately ? `\n${privately}` : ""}
-Reply with the message only — no quotes, no name, no stage directions.`,
-    `WHAT ARRIVED: ${what}`, 200).catch(() => "");
+Reply with the message only — no quotes, no name, no stage directions.`;
+  // 🎭 She answers the way she answers everything else: through her whole self — her voice, how she texts, what she remembers of
+  // them and what you two have been saying — not a one-off line written from a few lines of description. The gift instructions
+  // ride along as an extra note, and the recent chat comes first so it carries on from there.
+  const [who] = await sql()`select u.email, u.time_zone from users u where u.id = ${userId}`;
+  const lately = await sql()`select role, content from velo_messages where user_id = ${userId} and character_id = ${ch.id} and role in ('user', 'assistant') order by created_at desc limit 16`;
+  const turns: Turn[] = [...lately].reverse().map(r => ({ role: r.role === "assistant" ? "assistant" as const : "user" as const, content: String(r.content || "") })).filter(x => x.content.trim());
+  turns.push({ role: "user", content: `🎁 Received: ${what}` });
+  let text = await askVelo({ userId, email: String(who?.email || "") }, { mode: "chat", messages: turns, timeZone: who?.time_zone, name: them, character: ch, extra: system.replace(/^You are [\s\S]*?\n/, "") })
+    .then(r => String(r.reply || "")).catch(e => { console.error("thanks: in her voice", e instanceof Error ? e.message : e); return ""; });
+  // 🔁 Nothing back (her brain is down): the plainer one-off line, so a present never goes unanswered.
+  if (!text.trim()) text = await writeText(await brainFor(userId), system, `WHAT ARRIVED: ${what}`, 200).catch(() => "");
   const words = scrub(String(text || "").replace(/^["']|["']$/g, "").replace(/\s+/g, " ").trim()).slice(0, 400)
     || (kind === "money" ? `okay WHAT 😳 ${what}?? you didn't have to do that` : `it came!! ${what} 😍 you're ridiculous`);
   // 🎁 The chat says what turned up before she says anything about it — the way the other markers
