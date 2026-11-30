@@ -89,7 +89,11 @@ const NONE = {
   trust: "OFF — trust isn't a factor for you: no suspicion, distrust or jealousy games",
 };
 /** Trust dynamics are on unless the Trust slider is 0. Starting trust (0–100) comes from it. */
-export const trustOn = (raw: unknown) => !!raw && typeof raw === "object" && Object.keys(raw).length > 0 && cleanTraits(raw).trust > 0;
+export const trustOn = (raw: unknown) => {
+  // 🎚️ Her sliders can arrive as JSON text (some databases hand jsonb back that way), so read them the same way cleanTraits does.
+  const o = typeof raw === "string" ? (() => { try { return JSON.parse(raw); } catch { return null; } })() : raw;
+  return !!o && typeof o === "object" && Object.keys(o).length > 0 && cleanTraits(o).trust > 0;
+};
 export const startingLove = (raw: unknown) => Math.max(5, Math.min(60, cleanTraits(raw).love * 6));
 export const startingTrust = (raw: unknown) => Math.max(5, Math.min(90, cleanTraits(raw).trust * 9));
 /** Romantic mode with Suggestive at 0: photos stay family-friendly. */
