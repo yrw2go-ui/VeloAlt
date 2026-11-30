@@ -9,6 +9,7 @@
 //   "errandsum" — a short report to the owner after that call
 import { noteUse } from "./usage";
 import { lightModel } from "./lightModel";
+import { eventsNote } from "./events";
 import { placesNote } from "./placePhotos";
 import { claimsMedia, mentionsMedia, askedForMedia, agreesMedia, plain } from "./mediaWords";
 import { cleanReply, isMeta, isOnlyEmoji, writtenCall, orphanDescription, dropOrphanDescription } from "./text";
@@ -322,6 +323,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
         ch ? await picaHandleNote(caller.userId, ch).catch(() => "") : "",
         scene ? sceneClockNote(scene, today.tz, scene.clock === "now" && scene.planned_time ? await pushedLately(caller.userId, scene.id).catch(() => 0) : 0) : "",
         ch && mode !== "remember" && mode !== "memo" ? await placesNote(caller.userId, ch.works_at, opts.messages.slice(-6).map(m => m.content), !!ch.live_in).catch(() => "") : "",
+        ch && mode !== "remember" && mode !== "memo" ? await eventsNote(caller.userId, ch.id, today.date).catch(() => "") : "",
         ch && mode !== "remember" && mode !== "memo" && !group ? await plansNote(caller.userId, ch.id, today.date).catch(() => "") : "",
         ch && mode !== "remember" && mode !== "memo" && !opts.promise ? await promisesNote(caller.userId, ch.id, today.tz).catch(() => "") : "",
         opts.promise ? `WHAT YOU PROMISED: ${opts.promise}` : "",

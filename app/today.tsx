@@ -11,6 +11,106 @@ type Task = { id: string; text: string; due_date: string | null; done: boolean }
 type Out = { id: string; name: string; portrait_url: string | null; where: string; place: string; placeId: string; emoji: string; until: string; local: boolean };
 const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
+type Ev = { id: string; source: "event" | "plan"; title: string; details: string; day: string; time: string; who: { id: string; name: string; portrait: string | null }[] };
+type EvForm = { id: string; source: "event" | "plan"; title: string; day: string; time: string; details: string; ids: string[]; orig: string };
+const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+const timeLabel = (t: string) => (t ? new Date(`2000-01-01T${t}:00`).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
+const formKey = (f: { title: string; day: string; time: string; details: string; ids: string[] }) => JSON.stringify([f.title.trim(), f.day, f.time, f.details.trim(), [...f.ids].sort()]);
+
+/** 📅 Everything coming up, soonest first: the events you add (with any characters in them) and the plans made in chat. */
+function Events({ refresh, onChat }: { refresh: number; onChat?: (id: string) => void }) {
+  const [evs, setEvs] = useState<Ev[] | null>(null);
+  const [chars, setChars] = useState<{ id: string; name: string }[]>([]);
+  const [form, setForm] = useState<EvForm | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
+  const today = new Date().toLocaleDateString("en-CA");
+  useEffect(() => { data<{ events: Ev[] }>("events.list", { today }).then(r => setEvs(r.events || [])).catch(() => setEvs([])); }, [refresh, tick, today]);
+  useEffect(() => { api<{ characters: { id: string; name: string }[] }>("/api/characters", { action: "list" }).then(r => setChars((r.characters || []).map(c => ({ id: c.id, name: c.name })))).catch(() => {}); }, []);
+  const blank: EvForm = { id: "", source: "event", title: "", day: today, time: "", details: "", ids: [], orig: "" };
+  const edit = (e: Ev) => { const f = { id: e.id, source: e.source, title: e.title, day: e.day, time: e.time, details: e.details, ids: e.who.map(w => w.id) }; setErr(""); setForm({ ...f, orig: formKey(f) }); };
+  const save = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!form || busy) return;
+    setBusy(true); setErr("");
+    try {
+      const body = { source: form.source, id: form.id, title: form.title, day: form.day, time: form.time, details: form.details, characterIds: form.ids };
+      await data(form.id ? "events.update" : "events.add", body);
+      setForm(null); setTick(t => t + 1);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't save it."); }
+    setBusy(false);
+  };
+  const del = async (e: Ev) => {
+    if (!(await confirmAsk(e.source === "plan" ? `Call off "${e.title}"? Are you sure?` : `Delete "${e.title}"? Are you sure?`))) return;
+    await data("events.delete", { id: e.id, source: e.source }).catch(() => {});
+    setTick(t => t + 1);
+  };
+  const dirty = !!form && !!form.title.trim() && !!form.day && formKey(form) !== form.orig;
+  return (
+    <div data-testid="todo-events" style={{ marginBottom: 14 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+        <span style={{ fontWeight: 700, fontSize: 14 }}>📅 Coming up</span>
+        {!form && <button className="ghost" onClick={() => { setErr(""); setForm(blank); }} data-testid="event-add" style={{ padding: "4px 10px", fontSize: 13 }}>＋ Add event</button>}
+      </div>
+      {form && (
+        <form onSubmit={save} data-testid="event-form" style={{ display: "grid", gap: 8, border: "1px solid var(--border)", borderRadius: 12, padding: 10, marginBottom: 10 }}>
+          <input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="What's happening?" aria-label="Event name" maxLength={120} autoFocus />
+          <div className="row" style={{ gap: 8 }}>
+            <input type="date" value={form.day} onChange={e => setForm({ ...form, day: e.target.value })} aria-label="Date" style={{ flex: 1 }} />
+            <input type="time" value={form.time} onChange={e => setForm({ ...form, time: e.target.value })} aria-label="Time (optional)" style={{ flex: 1 }} />
+          </div>
+          <textarea value={form.details} onChange={e => setForm({ ...form, details: e.target.value })} placeholder="Optional details — where, what to wear…" aria-label="Details" rows={2} maxLength={600} />
+          {form.source === "event" ? (
+            <div>
+              <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Who&apos;s in it (optional)</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {chars.map(c => {
+                  const on = form.ids.includes(c.id);
+                  return <button type="button" key={c.id} onClick={() => setForm({ ...form, ids: on ? form.ids.filter(x => x !== c.id) : [...form.ids, c.id] })} aria-pressed={on} data-testid={`event-who-${c.id}`}
+                    style={{ padding: "4px 10px", borderRadius: 999, fontSize: 13, border: `1px solid ${on ? "var(--accent)" : "var(--border)"}`, background: on ? "rgba(124,140,255,0.2)" : "var(--surface2)", color: "var(--text)", cursor: "pointer" }}>{on ? "✓ " : ""}{c.name}</button>;
+                })}
+                {!chars.length && <span className="muted" style={{ fontSize: 12 }}>No characters yet.</span>}
+              </div>
+            </div>
+          ) : <div className="muted" style={{ fontSize: 12 }}>Planned in chat with {form.ids.length ? "them" : "a character"} — you can change the name, date, time and details.</div>}
+          {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn" disabled={!dirty || busy}>{busy ? "Saving…" : form.id ? "Save" : "Add event"}</button>
+            <button type="button" className="ghost" onClick={() => setForm(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {evs === null ? <div className="muted">Loading…</div> : !evs.length ? (
+        <div className="muted" style={{ fontSize: 14 }}>Nothing coming up. Add an event, or make plans with someone in chat.</div>
+      ) : evs.map(e => (
+        <div key={`${e.source}:${e.id}`} data-testid="event-row" style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 0", borderTop: "1px solid var(--border)" }}>
+          <div style={{ minWidth: 74, fontSize: 12 }}>
+            <div style={{ fontWeight: 700 }}>{e.day === today ? "Today" : dayLabel(e.day)}</div>
+            <div className="muted">{timeLabel(e.time)}</div>
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 600 }}>{e.title}</div>
+            {e.details && <div className="muted" style={{ fontSize: 12 }}>{e.details}</div>}
+            {!!e.who.length && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+                {e.who.map(w => (
+                  <button key={w.id} onClick={() => onChat?.(w.id)} style={{ display: "flex", alignItems: "center", gap: 4, padding: "2px 8px 2px 3px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--surface2)", color: "var(--text)", fontSize: 12, cursor: onChat ? "pointer" : "default" }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {w.portrait ? <img src={w.portrait} alt="" width={18} height={18} style={{ width: 18, height: 18, borderRadius: "50%", objectFit: "cover" }} /> : <span aria-hidden>👤</span>}{w.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button onClick={() => edit(e)} aria-label={`Edit ${e.title}`} data-testid="event-edit" style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: 16 }}>✏️</button>
+          <button onClick={() => void del(e)} aria-label={`Delete ${e.title}`} style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: 16 }}>🗑️</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Today({ refresh, onChat }: { refresh: number; onChat?: (characterId: string) => void }) {
   const [rems, setRems] = useState<Reminder[] | null>(null);
   const [tasks, setTasks] = useState<Task[] | null>(null);
@@ -135,6 +235,8 @@ export default function Today({ refresh, onChat }: { refresh: number; onChat?: (
 
       <section className="card">
         <div style={{ fontWeight: 800, marginBottom: 10 }}>✅ To-do</div>
+        <Events refresh={refresh} onChat={onChat} />
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>Quick to-dos</div>
         <form onSubmit={addTask} className="row" style={{ marginBottom: 8 }}>
           <input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Add a to-do…" aria-label="Add a to-do" maxLength={300} />
           <button className="btn" disabled={!draft.trim()}>Add</button>
