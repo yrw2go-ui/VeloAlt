@@ -7,6 +7,7 @@ import { scrub } from "../../lib/secrets";
 import { sql } from "../../lib/db";
 import { brainFor } from "../../lib/whichBrain";
 import { mediaNote } from "../../lib/media";
+import { isHome, setHome, homeFromReply } from "../../lib/inPerson";
 
 // 💬 Velo in the app: chat, in-app calls, recaps and memory (see lib/brain.ts).
 // POST { mode, messages: [{role, content}], timeZone, name } → { reply, changed?, drafts? }
@@ -49,12 +50,24 @@ export async function POST(req: NextRequest) {
       const [row] = await sql()`insert into velo_messages (user_id, role, content, character_id, scene_id) values (${caller.userId}, 'assistant', ${scrub(r.reply.slice(0, 8000))}, ${character?.id || null}, ${sc?.id || null}) returning id`;
       replyId = String(row.id);
     }
+    // 🏠 She lives with them and says she's home (or heading out): the Home / Out switch follows what she said.
+    // (They can still flip it by hand any time.)
+    let homeChange: { home: boolean; marker: { id: string; role: "user"; content: string } } | null = null;
+    if (mode === "chat" && character?.live_in && r.reply) {
+      const say = homeFromReply(r.reply);
+      if (say !== null && (await isHome(caller.userId, character).catch(() => say)) !== say) {
+        await setHome(caller.userId, character.id, say);
+        const line = say ? `🏠 ${character.name} is home` : `🏠 ${character.name} went out`;
+        const [row] = await sql()`insert into velo_messages (user_id, role, content, character_id) values (${caller.userId}, 'user', ${line}, ${character.id}) returning id`;
+        homeChange = { home: say, marker: { id: String(row.id), role: "user", content: line } };
+      }
+    }
     // 🎨 Photos/videos on their way are saved into this chat here (so they're never lost), just after the reply.
     for (const [i, m] of r.media.filter(x => x.status !== "failed").entries()) {
       await sql()`insert into velo_messages (user_id, role, content, media_id, character_id, created_at)
         values (${caller.userId}, 'assistant', ${mediaNote(m.kind, m.status, m.description, null, m.subject)}, ${m.id}, ${character?.id || null}, now() + ${`${2000 + i} milliseconds`}::interval)`;
     }
-    return NextResponse.json({ reply: r.reply, ...(replyId ? { replyId } : {}), ...(r.changed ? { changed: true } : {}), ...(r.drafts.length ? { drafts: r.drafts } : {}), ...(r.media.length ? { media: r.media } : {}), ...(r.ask ? { ask: r.ask } : {}), ...(r.react ? { react: r.react } : {}), ...(r.by ? { by: r.by } : {}), ...(r.note ? { note: r.note } : {}) });
+    return NextResponse.json({ ...(homeChange ? { home: homeChange.home, homeMarker: homeChange.marker } : {}), reply: r.reply, ...(replyId ? { replyId } : {}), ...(r.changed ? { changed: true } : {}), ...(r.drafts.length ? { drafts: r.drafts } : {}), ...(r.media.length ? { media: r.media } : {}), ...(r.ask ? { ask: r.ask } : {}), ...(r.react ? { react: r.react } : {}), ...(r.by ? { by: r.by } : {}), ...(r.note ? { note: r.note } : {}) });
   } catch (e) {
     if (e instanceof CharacterGone) return NextResponse.json({ error: "That character was deleted." }, { status: 404 });
     const { error, status } = aiError(e);
