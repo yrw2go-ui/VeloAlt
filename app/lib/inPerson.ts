@@ -60,3 +60,12 @@ export function homeNote(who: string): string {
 
 /** What her card says about the arrangement, so she lives it rather than announcing it. */
 export const LIVE_IN_NOTE = `🏠 YOU LIVE WITH THEM — it's your home too: your things are here, you come and go, you have your own routine in it. How that came about and what it's like is in your description and backstory; live it rather than explaining it.`;
+
+/** 🏠 A live-in character says she's arrived home (true) or gone out (false); null when she says neither. The last thing she says wins. */
+const SAYS_HOME = /\b(i'?m|i am) (finally |just |now |officially )?(home|back home|back)\b|\b(just|finally) (got|walked in|came in|made it) (home|back|in the door|through the door)\b|\bhome now\b|\bi'?m in the house\b|\bwalking in the door\b/gi;
+const SAYS_OUT = /\b(i'?m|i am) (heading|headed|going|leaving|off) (out|to (work|class|the (gym|store|shop|mall)))\b|\b(heading|headed) out\b|\bi'?m leaving (now|for)\b|\bi'?m out the door\b|\bi'?m on my way (out|to)\b|\bjust left\b|\bi'?m out (with|at|and about)\b|\bi'?m at (work|class|the (gym|store|mall))\b/gi;
+export function homeFromReply(text: string): boolean | null {
+  const last = (re: RegExp) => { let at = -1; for (const m of text.matchAll(re)) at = m.index ?? at; return at; };
+  const h = last(SAYS_HOME), o = last(SAYS_OUT);
+  return h < 0 && o < 0 ? null : h > o;
+}

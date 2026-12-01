@@ -244,7 +244,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     const me = retry ? turn.current : ++turn.current;
     if (!retry || retry === 1) { setBusy(true); setErr(""); }
     try {
-      const r = await api<{ reply: string; replyId?: string; changed?: boolean; drafts?: Draft[]; media?: Media[]; react?: string; ask?: { kind: "image" | "video"; description: string; with_me: boolean; with_them: boolean; of_person: string; same_moment: boolean }; brainDown?: boolean; by?: "claude" | "alt" }>("/api/velo", { mode: "chat", messages: realMsgs(next), timeZone: timeZone(), name, ...thread, saveReply: true, asks: true, ...(myId ? { replyTo: myId } : {}), ...(retry ? { retry: true } : {}) }, { retry: false });
+      const r = await api<{ reply: string; replyId?: string; home?: boolean; homeMarker?: ChatMsg; changed?: boolean; drafts?: Draft[]; media?: Media[]; react?: string; ask?: { kind: "image" | "video"; description: string; with_me: boolean; with_them: boolean; of_person: string; same_moment: boolean }; brainDown?: boolean; by?: "claude" | "alt" }>("/api/velo", { mode: "chat", messages: realMsgs(next), timeZone: timeZone(), name, ...thread, saveReply: true, asks: true, ...(myId ? { replyTo: myId } : {}), ...(retry ? { retry: true } : {}) }, { retry: false });
       if (turn.current !== me) return;
       if (r.brainDown) {
         setBusy(false);
@@ -271,6 +271,12 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
       // A reaction on its own (no words): the badge on their message is the whole answer.
       const replyMsg: ChatMsg = { at: new Date().toISOString(), role: "assistant", content: r.reply, ...(r.replyId ? { id: r.replyId } : {}) };
       setMsgs(m => [...(m || []), ...(r.reply ? [replyMsg] : []), ...sent, ...(r.drafts || []).map(draft => ({ role: "assistant" as const, content: "", draft }))]);
+      // 🏠 She said she's home (or heading out): the switch and the note follow.
+      if (r.home !== undefined) {
+        setInPerson(r.home ? { place: "home", started_at: new Date().toISOString(), at_mine: true } : null);
+        if (r.homeMarker) setMsgs(m => [...(m || []), r.homeMarker!]);
+        onChanged();
+      }
       // Free the box as soon as her reply shows; saving it can finish in the background.
       setBusy(false);
       // (The server saved it already; older servers didn't, so save it here then.)
