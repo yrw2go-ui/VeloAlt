@@ -5,6 +5,7 @@ export const BRAIN_OPTIONS = [
   { id: "qwen2", label: "Qwen (big)", atlas: true, about: "Through Atlas Cloud — smarter, follows the details better." },
   { id: "deepseek", label: "DeepSeek", atlas: true, about: "Through Atlas Cloud." },
   { id: "kimi", label: "Kimi K2.6", atlas: true, about: "Through Atlas Cloud — Moonshot K2.6." },
+  { id: "llama", label: "Llama", atlas: true, about: "Meta's Llama through a hosted provider — cheap or free tier." },
   { id: "qwen-chain", label: "Qwen chain: fast → big → Claude", atlas: true, about: "Qwen (fast) first; if it fails, Qwen (big); if both fail, Claude." },
 ] as const;
 export const brainLabel = (id: string | undefined) => BRAIN_OPTIONS.find(o => o.id === id)?.label || "";
