@@ -457,7 +457,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
             if (!ask.description) { ask = undefined; throw new MediaError("Say what the picture shows first."); }
             return { ok: true, tell_them: `They'll see exactly what you're sending and send it off themselves — say you're sending it (${ask.kind === "image" ? "a photo" : "a short video"}) and keep the conversation going.` };
           }
-          const m = await startMedia(caller.userId, input, { characterId: cid, who: ch?.name || "Velo", appearance: ch?.appearance || "", refs, romantic, explicitOk: !!ch?.explicit_ok, mood: ch ? mediaMood(ch.traits) : "", offer: !asked, other });
+          const m = await startMedia(caller.userId, input, { inPlace: together && together.place !== HOME ? together.place : "", characterId: cid, who: ch?.name || "Velo", appearance: ch?.appearance || "", refs, romantic, explicitOk: !!ch?.explicit_ok, mood: ch ? mediaMood(ch.traits) : "", offer: !asked, other });
           media.push(m);
           if (m.status === "failed") throw new MediaError("The picture service wouldn't make that one. Say so briefly and offer something else.");
           if (m.status === "offered") return { ok: true, offered: true, tell_them: "Offered — they'll see an Accept / No thanks button. Ask casually if they'd like it (don't say it's sent or on its way), then keep talking." };

@@ -214,7 +214,7 @@ export function cut(s: string, n: number): string {
 }
 
 /** Starts a photo or video (from the send_media tool) — or, with `offer`, only offers it: nothing is made until they accept. */
-export async function startMedia(userId: string, input: unknown, ctx: { characterId: string | null; who: string; appearance: string; refs: string[]; romantic: boolean; explicitOk?: boolean; mood?: string; offer?: boolean; other?: { name: string; refs: string[]; appearance: string } | null; peek?: boolean; people?: { name: string; refs: string[]; appearance: string }[]; raw?: boolean; pica?: boolean; mine?: boolean }): Promise<Media> {
+export async function startMedia(userId: string, input: unknown, ctx: { inPlace?: string; characterId: string | null; who: string; appearance: string; refs: string[]; romantic: boolean; explicitOk?: boolean; mood?: string; offer?: boolean; other?: { name: string; refs: string[]; appearance: string } | null; peek?: boolean; people?: { name: string; refs: string[]; appearance: string }[]; raw?: boolean; pica?: boolean; mine?: boolean }): Promise<Media> {
   const a = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const kind = a.kind === "video" ? "video" : "image";
   // ✏️ raw (their own peek edits): their words go to Atlas exactly as written — no rewording, no extra instructions, no word filter here (Atlas still checks it).
@@ -269,7 +269,7 @@ export async function startMedia(userId: string, input: unknown, ctx: { characte
   const ref = refs[0] || null;
   // 📍 A spot they've given photos of (front of the building, the inside): its photos fill any free reference slots,
   // so the picture looks like the real place. Not for raw (exactly as written) or video.
-  const spot = kind === "image" && !ctx.raw ? await placeRefsFor(userId, desc).catch(() => null) : null;
+  const spot = kind === "image" && !ctx.raw ? await placeRefsFor(userId, desc, ctx.inPlace).catch(() => null) : null;
   const placeRefs = spot ? spot.urls.slice(0, Math.max(0, 4 - refs.length)) : [];
   const placeLabels = spot ? spot.labels.slice(0, placeRefs.length) : [];
   const placeNote = spot && placeRefs.length
