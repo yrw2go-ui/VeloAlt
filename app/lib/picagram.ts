@@ -495,7 +495,7 @@ export async function picaNote(userId: string, ch: Character, personName: string
     from pica_posts p where p.user_id = ${userId} and p.author_id = ${ch.id} and p.created_at <= now() and p.created_at > now() - interval '5 days' order by p.created_at desc limit 4`;
   const theirs = await sql()`select p.caption, p.photo, p.created_at::text as at, ${ch.name} = any(p.liked_by) as i_liked,
       (select string_agg(k.text, ' / ') from pica_comments k where k.post_id = p.id and k.author_id = ${ch.id}) as my_comments
-    from pica_posts p where p.user_id = ${userId} and p.author_id is null and p.created_at > now() - interval '5 days' order by p.created_at desc limit 3`;
+    from pica_posts p where p.user_id = ${userId} and p.author_id is null and p.account_id is null and p.created_at > now() - interval '5 days' order by p.created_at desc limit 3`;
   const away = await awayFor(userId, ch.id);
   const ago = (at: string) => { const h = Math.round((Date.now() - Date.parse(at)) / 3600_000); return h < 1 ? "just now" : h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`; };
   const lines = [
