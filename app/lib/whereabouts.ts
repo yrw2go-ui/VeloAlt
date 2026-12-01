@@ -43,7 +43,7 @@ export async function whosOut(userId: string, now = Date.now()): Promise<Whereab
   const chars = await sql()`select c.id, c.name, c.time_zone, c.local, c.lives_in, c.works_at, c.work_days, c.work_start, c.work_end,
       c.part_time, c.school, c.class_days, c.class_start, c.class_end, f.url as portrait_url
     from chat_characters c left join velo_files f on f.id = c.portrait_file_id
-    where c.owner_id is null or c.owner_id = ${userId}`;
+    where c.owner_id is null or (c.owner_id = ${userId} and c.intro_status = 'accepted')`;
   // 🛌 A day off, and a trip somewhere — both already kept, both decide where she is before work does.
   const offRows = await sql()`select character_id, day::text as day from chat_off where user_id = ${userId} and day >= current_date - 1`.catch(() => []);
   const off = new Set(offRows.map(r => `${r.character_id}:${r.day}`));

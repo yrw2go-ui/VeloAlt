@@ -385,7 +385,7 @@ export async function picaPictureAbout(userId: string, mediaId: string, about: s
 export async function picaWithMe(userId: string) {
   const rows = await sql()`select c.id, c.name, f.url as portrait, coalesce(array_length(c.reference_ids, 1), 0) as shots
     from chat_characters c left join velo_files f on f.id = c.portrait_file_id
-    where c.owner_id is null or c.owner_id = ${userId} order by (f.url is null), c.name`;
+    where c.owner_id is null or (c.owner_id = ${userId} and c.intro_status = 'accepted') order by (f.url is null), c.name`;
   return rows.map(r => ({ id: String(r.id), name: String(r.name), portrait: r.portrait ? String(r.portrait) : null, pictures: Number(r.shots) + (r.portrait ? 1 : 0) }));
 }
 
@@ -423,7 +423,7 @@ export async function picaPost(userId: string, caption: string, photo: string, u
     await sql()`insert into pica_comments (post_id, user_id, name, text, created_at) values (${post.id}, ${userId}, ${s.name}, ${s.text}, ${new Date(now + rand(3, 240) * 60_000).toISOString()})`;
   // 🏷️ Who's in it and who it's about: the one in the picture with you, and anyone you named in
   // the caption or the photo. They all hear about it, whether or not you talk to them much.
-  const all = (await sql()`select id, name, personality from chat_characters where owner_id is null or owner_id = ${userId}`) as { id: string; name: string; personality: string }[];
+  const all = (await sql()`select id, name, personality from chat_characters where owner_id is null or (owner_id = ${userId} and intro_status = 'accepted')`) as { id: string; name: string; personality: string }[];
   const named = (text: string) => all.filter(c => String(c.name).trim().length > 2
     && new RegExp(`(^|[^\\p{L}])${String(c.name).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}])`, "iu").test(text));
   // 🖼️ In the picture: the one you picked, and anyone the photo itself names ("me and Allie at the
@@ -545,7 +545,7 @@ async function newFolk(userId: string, f: Folk, brain?: unknown): Promise<Record
   const t = await wordsFor(userId); // 🛠️ Admin → Messaging & wording
   // Who she's connected to: one of your characters, or you.
   const [tied] = f.tie === "character"
-    ? await sql()`select id, name from chat_characters where (owner_id is null or owner_id = ${userId}) order by random() limit 1`
+    ? await sql()`select id, name from chat_characters where (owner_id is null or (owner_id = ${userId} and intro_status = 'accepted')) order by random() limit 1`
     : [];
   if (f.tie === "character" && !tied) return null; // nobody to be the sister of yet
   const taken = (await sql()`select handle, name from pica_accounts where user_id = ${userId}`).map(r => ({ handle: String(r.handle), name: String(r.name) }))
@@ -1116,7 +1116,7 @@ export async function picaMeBio(userId: string, bio: string): Promise<string> {
 /** 🙈 Characters on Picagram, and whether you've hidden their posts. */
 export async function picaCharacters(userId: string) {
   const rows = await sql()`select c.id, c.name, c.pica_hidden, f.url as portrait from chat_characters c left join velo_files f on f.id = c.portrait_file_id
-    where (c.owner_id is null or c.owner_id = ${userId}) order by c.name`;
+    where (c.owner_id is null or (c.owner_id = ${userId} and c.intro_status = 'accepted')) order by c.name`;
   return rows.map(r => ({ id: String(r.id), name: String(r.name), portrait: r.portrait ? String(r.portrait) : null, hidden: !!r.pica_hidden }));
 }
 

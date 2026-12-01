@@ -213,7 +213,7 @@ export const wishlistOf = (whoId: string, now = Date.now(), mine: Gift[] = [], c
  *  none, hints at nothing, and a present to him is never "the one he wanted". */
 export async function maleCharacters(userId: string): Promise<Set<string>> {
   const rows = await sql()`select id from chat_characters
-    where (owner_id is null or owner_id = ${userId}) and voice_kind = 'male'`;
+    where (owner_id is null or (owner_id = ${userId} and intro_status = 'accepted')) and voice_kind = 'male'`;
   return new Set(rows.map(r => String(r.id)));
 }
 
@@ -232,7 +232,7 @@ export async function peopleToGift(userId: string, listed?: Gift[]) {
   const rows = await sql()`
     (select c.id, c.name, null as handle, c.voice_kind, f.url as face, 0 as rank from chat_characters c
       left join velo_files f on f.id = c.portrait_file_id
-      where c.owner_id is null or c.owner_id = ${userId})
+      where c.owner_id is null or (c.owner_id = ${userId} and c.intro_status = 'accepted'))
     union all
     (select a.id, a.name, a.handle, null as voice_kind, f.url as face, 1 as rank from pica_accounts a
       left join velo_media m on m.id = a.avatar_media_id left join velo_files f on f.id = m.file_id
@@ -385,7 +385,7 @@ export async function liveHints(userId: string, now = Date.now(), have: HintBits
   const week = weekOf(now);
   // 👔 Men don't hint for presents here, so they're left out of the weekly pick.
   const chars = await sql()`select id from chat_characters
-    where (owner_id is null or owner_id = ${userId}) and coalesce(voice_kind, '') <> 'male'`;
+    where (owner_id is null or (owner_id = ${userId} and intro_status = 'accepted')) and coalesce(voice_kind, '') <> 'male'`;
   // 🎁 Nobody hints for something you have already given them. Picagifts has all four of these
   // in hand by the time it gets here, and this used to fetch every one of them a second time —
   // on a single connection, each one is another wait with the screen still empty.

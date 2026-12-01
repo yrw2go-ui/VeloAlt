@@ -324,7 +324,7 @@ const firstSentence = (s: string, n = 160) => (s.split(/(?<=[.!?])\s/)[0] || "")
 /** Notes which other characters they mention in a message (case-insensitive, whole name). */
 export async function noteMentions(userId: string, knowerId: string | null, text: string): Promise<void> {
   if (!text || text.length < 3) return;
-  const others = (await sql()`select id, name from chat_characters where (${knowerId}::uuid is null or id <> ${knowerId}) and (owner_id is null or owner_id = ${userId})`) as { id: string; name: string }[];
+  const others = (await sql()`select id, name from chat_characters where (${knowerId}::uuid is null or id <> ${knowerId}) and (owner_id is null or (owner_id = ${userId} and intro_status = 'accepted'))`) as { id: string; name: string }[];
   for (const o of others) {
     const name = String(o.name).trim();
     if (name.length < 3) continue;
