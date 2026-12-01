@@ -26,14 +26,15 @@ export const ROUGH_COST: Record<string, string> = {
   qwen2: "about 1¢",
   deepseek: "well under 1¢",
   kimi: "well under 1¢",
+  llama: "well under 1¢",
 };
 export const roughCost = (id: string) => ROUGH_COST[id] || "a penny or so";
 
 /** The other brains worth offering as a retry, once the picked one couldn't do it. */
 export function retryChoices(picked: unknown, ready: string[]): { id: string; label: string; cost: string }[] {
   const first = String(picked || "").trim() || "claude";
-  const label: Record<string, string> = { claude: "Claude", qwen: "Qwen (fast)", qwen2: "Qwen (big)", deepseek: "DeepSeek", kimi: "Kimi" };
-  return ["claude", "qwen", "qwen2", "deepseek", "kimi"]
+  const label: Record<string, string> = { claude: "Claude", qwen: "Qwen (fast)", qwen2: "Qwen (big)", deepseek: "DeepSeek", kimi: "Kimi", llama: "Llama" };
+  return ["claude", "qwen", "qwen2", "deepseek", "kimi", "llama"]
     .filter(id => id !== first && (id === "claude" || ready.includes(id)))
     .map(id => ({ id, label: label[id] || id, cost: roughCost(id) }));
 }
@@ -50,8 +51,8 @@ export const commentBrains = (ready: string[]): string[] => COMMENT_ORDER.filter
 /** Who you could pick to write her, the Settings brain first, with roughly what each costs. */
 export function befriendChoices(picked: unknown, ready: string[]): { id: string; label: string; cost: string; mine: boolean }[] {
   const first = String(picked || "").trim() || "claude";
-  const label: Record<string, string> = { claude: "Claude", qwen: "Qwen (fast)", qwen2: "Qwen (big)", deepseek: "DeepSeek", kimi: "Kimi" };
-  return [...new Set([first, "claude", "qwen", "qwen2", "deepseek", "kimi"])]
+  const label: Record<string, string> = { claude: "Claude", qwen: "Qwen (fast)", qwen2: "Qwen (big)", deepseek: "DeepSeek", kimi: "Kimi", llama: "Llama" };
+  return [...new Set([first, "claude", "qwen", "qwen2", "deepseek", "kimi", "llama"])]
     .filter(id => id === first || id === "claude" || ready.includes(id))
     .map(id => ({ id, label: label[id] || id, cost: roughCost(id), mine: id === first }));
 }

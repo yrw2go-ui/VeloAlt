@@ -3,14 +3,15 @@
 // OpenAI-compatible chat API. A choice only shows once its key and model are set.
 // Model ids come from the environment (QWEN_MODEL / DEEPSEEK_MODEL), never code.
 
-export type ChatModel = "claude" | "qwen" | "deepseek" | "kimi";
-export const CHAT_MODELS: ChatModel[] = ["claude", "qwen", "deepseek", "kimi"];
+export type ChatModel = "claude" | "qwen" | "deepseek" | "kimi" | "llama";
+export const CHAT_MODELS: ChatModel[] = ["claude", "qwen", "deepseek", "kimi", "llama"];
 
 export const MODEL_INFO: Record<ChatModel, { label: string; by: string; where: string }> = {
   claude: { label: "Claude", by: "Anthropic", where: "Processed by Anthropic (US)." },
   qwen: { label: "Qwen", by: "Alibaba Cloud", where: "Processed by Alibaba Cloud (Model Studio, international), or through Atlas Cloud." },
   deepseek: { label: "DeepSeek", by: "DeepSeek", where: "Processed by DeepSeek (servers in China), or through Atlas Cloud." },
   kimi: { label: "Kimi", by: "Moonshot AI", where: "Through Atlas Cloud." },
+  llama: { label: "Llama", by: "Meta", where: "Through the hosted provider set up for it (or Atlas Cloud)." },
 };
 
 export interface OpenAiProvider { baseUrl: string; key: string; model: string; extra?: Record<string, unknown>; minTokens?: number }
@@ -25,7 +26,7 @@ export function provider(m: ChatModel): OpenAiProvider | null {
     return { baseUrl: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com", key: process.env.DEEPSEEK_API_KEY, model: process.env.DEEPSEEK_MODEL };
   }
   // Otherwise the same model through Atlas Cloud, when it's set up there.
-  return m === "qwen" || m === "deepseek" || m === "kimi" ? atlasBrain(m) : null;
+  return m === "qwen" || m === "deepseek" || m === "kimi" || m === "llama" ? atlasBrain(m) : null;
 }
 
 /** The choices this server can offer (Claude always). */
@@ -36,11 +37,15 @@ export const availableModels = (): ChatModel[] => CHAT_MODELS.filter(m => m === 
 // ATLASCLOUD_DEEPSEEK_MODEL (base URL ATLASCLOUD_LLM_URL, default Atlas's /v1).
 // Two Qwens can be set up side by side: "qwen" (ATLASCLOUD_QWEN_MODEL, the fast one) and "qwen2" (ATLASCLOUD_QWEN2_MODEL, the big one).
 // A character can also be pinned to "claude" (always Claude, whatever Velo uses).
-export type Brain = "qwen" | "qwen2" | "deepseek" | "kimi";
-export const BRAINS: Brain[] = ["qwen", "qwen2", "deepseek", "kimi"];
-const BRAIN_ENV: Record<Brain, string> = { qwen: "ATLASCLOUD_QWEN_MODEL", qwen2: "ATLASCLOUD_QWEN2_MODEL", deepseek: "ATLASCLOUD_DEEPSEEK_MODEL", kimi: "ATLASCLOUD_KIMI_MODEL" };
-export const brainModel = (b: Brain) => process.env[BRAIN_ENV[b]] || "";
+export type Brain = "qwen" | "qwen2" | "deepseek" | "kimi" | "llama";
+export const BRAINS: Brain[] = ["qwen", "qwen2", "deepseek", "kimi", "llama"];
+const BRAIN_ENV: Record<Brain, string> = { qwen: "ATLASCLOUD_QWEN_MODEL", qwen2: "ATLASCLOUD_QWEN2_MODEL", deepseek: "ATLASCLOUD_DEEPSEEK_MODEL", kimi: "ATLASCLOUD_KIMI_MODEL", llama: "ATLASCLOUD_LLAMA_MODEL" };
+// 🦙 Llama can run on any OpenAI-compatible host (Groq, OpenRouter, Together…): LLAMA_BASE_URL + LLAMA_API_KEY + LLAMA_MODEL.
+// Without those it goes through Atlas Cloud like the others, if ATLASCLOUD_LLAMA_MODEL is set.
+const llamaHost = () => !!(process.env.LLAMA_BASE_URL && process.env.LLAMA_API_KEY && process.env.LLAMA_MODEL);
+export const brainModel = (b: Brain) => (b === "llama" && llamaHost() ? process.env.LLAMA_MODEL! : process.env[BRAIN_ENV[b]] || "");
 export function atlasBrain(b: unknown): OpenAiProvider | null {
+  if (b === "llama" && llamaHost()) return { baseUrl: process.env.LLAMA_BASE_URL!, key: process.env.LLAMA_API_KEY!, model: process.env.LLAMA_MODEL!, minTokens: 1000 };
   const key = process.env.ATLASCLOUD_API_KEY;
   const model = BRAINS.includes(b as Brain) ? brainModel(b as Brain) : "";
   if (!key || !model) return null;
