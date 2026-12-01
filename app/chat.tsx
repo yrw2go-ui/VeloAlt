@@ -307,6 +307,14 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   };
 
   const [togetherSheet, setTogetherSheet] = useState<{ place: string; busy: boolean; error?: string } | null>(null);
+  // 📍 The places you can pick from when you're together (the local spots, your own, and your house inside or out): their reference photos are used for pictures there.
+  const [spotChoices, setSpotChoices] = useState<{ id: string; name: string; emoji: string }[]>([]);
+  const togetherOpen = !!togetherSheet;
+  useEffect(() => {
+    if (!togetherOpen) return;
+    data<{ places: { id: string; name: string; emoji: string; hidden?: boolean; away?: boolean }[] }>("places.get")
+      .then(r => setSpotChoices((r.places || []).filter(p => !p.hidden && !p.away))).catch(() => {});
+  }, [togetherOpen]);
   const startTogether = async (place: string) => {
     setTogetherSheet(t => (t ? { ...t, busy: true, error: undefined } : t));
     try {
@@ -745,6 +753,15 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
               <button type="button" className="ghost" onClick={() => setTogetherSheet(null)} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
             </div>
             <div className="muted" style={{ fontSize: 12 }}>You&apos;re with her in person — she&apos;ll talk face to face instead of texting, and 👁️ ICU shows what you see. Not a video chat (that&apos;s 🎥).</div>
+            {!!spotChoices.length && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 120, overflowY: "auto" }} data-testid="inperson-spots">
+                {spotChoices.map(p => {
+                  const on = togetherSheet.place === p.name;
+                  return <button type="button" key={p.id} onClick={() => setTogetherSheet(t => (t ? { ...t, place: on ? "" : p.name } : t))} aria-pressed={on} data-testid={`inperson-spot-${p.id}`}
+                    style={{ padding: "4px 10px", borderRadius: 999, fontSize: 13, border: `1px solid ${on ? "var(--accent)" : "var(--border)"}`, background: on ? "rgba(124,140,255,0.2)" : "var(--surface2)", color: "var(--text)", cursor: "pointer" }}>{p.emoji} {p.name}</button>;
+                })}
+              </div>
+            )}
             <input value={togetherSheet.place} onChange={e => setTogetherSheet(t => (t ? { ...t, place: e.target.value } : t))} maxLength={120} autoFocus aria-label="Where are you?" placeholder="Where? (optional) e.g. on her couch, in my car" data-testid="inperson-place" />
             {togetherSheet.error && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {togetherSheet.error}</div>}
             <button className="btn" disabled={togetherSheet.busy} data-testid="inperson-go">{togetherSheet.busy ? "…" : "🧍 We're together"}</button>

@@ -131,9 +131,13 @@ export function matchSpot<T extends { id: string; name: string }>(text: string, 
 }
 
 /** The reference photos for the spot a description names: { place, urls } or null. */
-export async function placeRefsFor(userId: string, desc: string): Promise<{ place: { name: string }; urls: string[]; labels: string[] } | null> {
-  const named = matchSpot(desc, await spotList(userId));
-  const spot = named || (() => { const side = homeSideIn(desc); return side ? spotById(side) : null; })();
+export async function placeRefsFor(userId: string, desc: string, inPlace = ""): Promise<{ place: { name: string }; urls: string[]; labels: string[] } | null> {
+  const spots = await spotList(userId);
+  const named = matchSpot(desc, spots);
+  // One side of your place, by its name ("My house — inside") or by the words ("porch", "kitchen").
+  const sideOf = (t: string) => { const id = HOME_SIDES.find(h => t.toLowerCase().includes(h.name.toLowerCase()))?.id || homeSideIn(t); return id ? spotById(id) : null; };
+  // 🧍 What the picture names comes first; failing that, the place you said you were together at.
+  const spot = named || sideOf(desc) || (inPlace ? matchSpot(inPlace, spots) || sideOf(inPlace) : null);
   if (!spot) return null;
   const ids = (await placePhotoMap(userId))[spot.id] || [];
   if (!ids.length) return null;
