@@ -306,7 +306,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     setAsking(false);
   };
 
-  const [togetherSheet, setTogetherSheet] = useState<{ place: string; busy: boolean; error?: string } | null>(null);
+  const [togetherSheet, setTogetherSheet] = useState<{ place: string; busy: boolean; error?: string; planId?: string } | null>(null);
   // 📍 The places you can pick from when you're together (the local spots, your own, and your house inside or out): their reference photos are used for pictures there.
   const [spotChoices, setSpotChoices] = useState<{ id: string; name: string; emoji: string }[]>([]);
   const togetherOpen = !!togetherSheet;
@@ -318,10 +318,13 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   const startTogether = async (place: string) => {
     setTogetherSheet(t => (t ? { ...t, busy: true, error: undefined } : t));
     try {
-      const r = await data<{ inPerson: InPerson; marker: ChatMsg; no?: string }>("inperson.start", { characterId: cid, place, timeZone: timeZone() });
+      const planId = togetherSheet?.planId;
+      const r = await data<{ inPerson: InPerson; marker: ChatMsg; no?: string }>("inperson.start", { characterId: cid, place, timeZone: timeZone(), ...(planId ? { planId } : {}) });
       // 🙋‍♀️ She can't right now (work, class, or just not tonight): her text lands in the chat.
       if (r.no) { setTogetherSheet(null); setMsgs(list => [...(list || []), r.marker]); return; }
       setTogetherSheet(null); setInPerson(r.inPerson);
+      // ✅ The event it came from has started: its card and pop-up are done.
+      if (planId) setPlans(ps => ps.filter(x => x.id !== planId));
       unsaved.current++;
       const next = [...msgsRef.current, r.marker];
       setMsgs(next);
@@ -375,7 +378,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   // in-person one for 🧍 meeting up — with what you two had already agreed filled in.
   useEffect(() => {
     if (!startPlan || !character || character.id !== cid) return;
-    if (startPlan.kind === "person") setTogetherSheet({ place: startPlan.details || startPlan.title, busy: false });
+    if (startPlan.kind === "person") setTogetherSheet({ place: startPlan.details || startPlan.title, busy: false, planId: startPlan.id });
     else { setFromPlan({ id: startPlan.id, title: startPlan.title, details: startPlan.details, day: "", kind: "video" }); setSceneSheet(true); }
     onPlanStarted?.();
   }, [startPlan, character, cid]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -703,7 +706,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
           <div className="muted" style={{ fontSize: 12 }}>Describe the scene — where you are, the vibe, what you&apos;re wearing — and play it out with {character.name}.</div>
           <div className="row" style={{ gap: 8 }}>
             <button className="btn" data-testid="plan-start" disabled={busy || !msgs}
-              onClick={() => { if (plans[0].kind === "person") setTogetherSheet({ place: plans[0].details || plans[0].title, busy: false }); else { setFromPlan(plans[0]); setSceneSheet(true); } }} style={{ padding: "8px 14px", fontSize: 13 }}>🎥 Video chat</button>
+              onClick={() => { if (plans[0].kind === "person") setTogetherSheet({ place: plans[0].details || plans[0].title, busy: false, planId: plans[0].id }); else { setFromPlan(plans[0]); setSceneSheet(true); } }} style={{ padding: "8px 14px", fontSize: 13 }}>🎥 Video chat</button>
             <button className="ghost" data-testid="plan-skip" onClick={() => skipPlan(plans[0])} style={{ padding: "8px 12px", fontSize: 13 }}>Not today</button>
           </div>
         </div>

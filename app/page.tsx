@@ -322,6 +322,8 @@ function Main({ userId, onOut }: { userId: string; onOut: () => void }) {
   }, [userId]);
   const startPlan = async () => {
     const p = planNow; setPlanNow(null);
+    // ✅ Started from the pop-up: it doesn't come back (the plan itself is marked done once the event really begins).
+    if (p) await data("plan.later", { id: p.id }).catch(() => {});
     if (!p?.character_id) return;
     setTab("chat"); setGroupId(null); setWithId(p.character_id); setChatTick(t => t + 1);
     setStartPlan({ id: p.id, kind: p.kind, title: p.title, details: p.details });
@@ -448,10 +450,10 @@ function Main({ userId, onOut }: { userId: string; onOut: () => void }) {
               <div style={{ fontWeight: 800, fontSize: 17 }}>{planNow.kind === "person" ? "🧍" : "🎥"} It&apos;s time{planNow.time ? ` — ${planNow.time}` : ""}</div>
               <div style={{ fontSize: 15 }}>{planNow.title}{planNow.who ? ` with ${planNow.who}` : ""}</div>
               {planNow.details && <div className="muted" style={{ fontSize: 13 }}>{planNow.details}</div>}
-              <div className="muted" style={{ fontSize: 12 }}>{planNow.kind === "person" ? "You two are meeting up — she'll be there with you." : "You two are getting on a video chat."}</div>
+              <div className="muted" style={{ fontSize: 12 }}>It&apos;s time to start your event.</div>
               <div className="row" style={{ gap: 8 }}>
                 <button className="ghost" onClick={planLater} data-testid="plan-now-later" style={{ flex: 1, padding: "10px 14px" }}>Not now</button>
-                <button className="btn" onClick={startPlan} data-testid="plan-now-start" style={{ flex: 1, padding: "10px 14px" }}>{planNow.kind === "person" ? "Meet up" : "Start the video chat"}</button>
+                <button className="btn" onClick={startPlan} data-testid="plan-now-start" style={{ flex: 1, padding: "10px 14px" }}>Start the event</button>
               </div>
             </div>
           </div>
