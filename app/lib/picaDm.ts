@@ -212,7 +212,7 @@ async function namedToAccount(userId: string, accountId: string, text: string): 
   if (t.length < 3) return "";
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const hit = (name: string) => name.length >= 3 && new RegExp(`(^|[^\\p{L}])${esc(name)}(?=$|[^\\p{L}])`, "iu").test(t);
-  const chars = (await sql()`select name, lives_in from chat_characters where owner_id is null or owner_id = ${userId}`).filter(c => hit(String(c.name).trim()));
+  const chars = (await sql()`select name, lives_in from chat_characters where owner_id is null or (owner_id = ${userId} and intro_status = 'accepted')`).filter(c => hit(String(c.name).trim()));
   const others = (await sql()`select name, handle, bio from pica_accounts where user_id = ${userId} and id <> ${accountId}`)
     .filter(a => hit(String(a.name).trim().split(/\s+/)[0] || "") || new RegExp(`@?${esc(String(a.handle))}\\b`, "i").test(t));
   const lines = [

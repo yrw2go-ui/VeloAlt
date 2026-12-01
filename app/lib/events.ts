@@ -26,7 +26,7 @@ function parse(f: EvForm): { title: string; details: string; day: string; time: 
 async function whoOf(userId: string, ids: string[]): Promise<Map<string, Who>> {
   if (!ids.length) return new Map();
   const rows = await sql()`select c.id, c.name, f.url as portrait from chat_characters c left join velo_files f on f.id = c.portrait_file_id
-    where c.id = any(${ids}::uuid[]) and (c.owner_id is null or c.owner_id = ${userId})`;
+    where c.id = any(${ids}::uuid[]) and (c.owner_id is null or (c.owner_id = ${userId} and c.intro_status = 'accepted'))`;
   return new Map(rows.map(r => [String(r.id), { id: String(r.id), name: String(r.name), portrait: r.portrait ? String(r.portrait) : null }]));
 }
 

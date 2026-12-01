@@ -45,7 +45,7 @@ const BOND_KIND = { 1: "new acquaintance — you met through them in a group cha
  *  and (for this person) the characters she met in their group chats. */
 export async function friendsOf(ch: Pick<Character, "id" | "name" | "backstory">, userId?: string): Promise<Friend[]> {
   const all = (await sql()`select id, name, personality, backstory, relation, appearance, job, casual_wear, hobbies, romantic, sapphic, standing, sees_others, voice_kind, attached from chat_characters
-    where id <> ${ch.id} and (owner_id is null or owner_id = ${userId || null}::uuid)`) as Omit<Friend, "kind" | "story">[];
+    where id <> ${ch.id} and (owner_id is null or (owner_id = ${userId || null}::uuid and intro_status = 'accepted'))`) as Omit<Friend, "kind" | "story">[];
   const links = await sql()`select known_id, kind, story from chat_character_links where knower_id = ${ch.id}`;
   const byId = new Map<string, Friend>();
   for (const l of links) {
@@ -77,7 +77,7 @@ export async function friendsOf(ch: Pick<Character, "id" | "name" | "backstory">
 export async function linkSuggestions(ch: Character, text: string, userId?: string): Promise<{ id: string; name: string; kind: string; story: string }[]> {
   if (!text || text.length < 3) return [];
   const mine = new Set((await friendsOf(ch, userId)).map(f => f.id));
-  const others = (await sql()`select id, name, backstory from chat_characters where id <> ${ch.id} and (owner_id is null or owner_id = ${userId || null}::uuid)`) as { id: string; name: string; backstory: string }[];
+  const others = (await sql()`select id, name, backstory from chat_characters where id <> ${ch.id} and (owner_id is null or (owner_id = ${userId || null}::uuid and intro_status = 'accepted'))`) as { id: string; name: string; backstory: string }[];
   const out: { id: string; name: string; kind: string; story: string }[] = [];
   for (const o of others) {
     const name = String(o.name).trim();
