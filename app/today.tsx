@@ -167,30 +167,6 @@ export default function Today({ refresh, onChat }: { refresh: number; onChat?: (
   const now = Date.now();
   return (
     <div style={{ width: "100%", minWidth: 0, maxWidth: "100%", padding: 16, display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* 🧭 Who's out right now: on shift, in class, or away. Nobody here is guessing — it comes
-          from her own hours in her own time zone, so it agrees with whatever she'd tell you. */}
-      {!!out?.length && (
-        <section className="card" data-testid="today-whereabouts">
-          <div style={{ fontWeight: 800, marginBottom: 10 }}>🧭 Out right now</div>
-          {out.map(o => (
-            <button key={o.id} className="row" data-testid={`today-out-${o.id}`} onClick={() => go(o.id)}
-              style={{ gap: 10, padding: "9px 0", borderTop: "1px solid var(--border)", alignItems: "center", width: "100%", textAlign: "left", background: "none", border: "none", borderTopStyle: "solid", cursor: onChat ? "pointer" : "default", color: "inherit" }}>
-              {o.portrait_url
-                // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={o.portrait_url} alt="" style={{ width: 32, height: 32, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
-                : <span style={{ fontSize: 22 }}>{o.emoji}</span>}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>{o.name}</div>
-                <div className="muted" style={{ fontSize: 12 }}>
-                  {o.emoji} {o.where === "work" ? (o.placeId ? `working at ${o.place}` : "at work") : o.where === "class" ? `in class${o.place && o.place !== "class" ? ` at ${o.place}` : ""}` : `away in ${o.place}`}
-                  {o.until ? ` · until ${o.until}` : ""}
-                </div>
-              </div>
-              {o.local && <span data-testid="out-local" className="muted" style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, border: "1px solid var(--border)" }}>nearby</span>}
-            </button>
-          ))}
-        </section>
-      )}
       {!!ongoing?.length && (
         <section className="card" data-testid="today-ongoing">
           <div style={{ fontWeight: 800, marginBottom: 10 }}>🟢 Going on right now</div>
@@ -212,6 +188,30 @@ export default function Today({ refresh, onChat }: { refresh: number; onChat?: (
                 {ending === o.characterId ? "…" : o.kind === "person" ? "Leave" : "End call"}
               </button>
             </div>
+          ))}
+        </section>
+      )}
+      {/* 🧭 Who's out right now: on shift, in class, or away. Nobody here is guessing — it comes
+          from her own hours in her own time zone, so it agrees with whatever she'd tell you. */}
+      {!!out?.length && (
+        <section className="card" data-testid="today-whereabouts">
+          <div style={{ fontWeight: 800, marginBottom: 10 }}>🧭 Out right now</div>
+          {out.map(o => (
+            <button key={o.id} className="row" data-testid={`today-out-${o.id}`} onClick={() => go(o.id)}
+              style={{ gap: 10, padding: "9px 0", borderTop: "1px solid var(--border)", alignItems: "center", width: "100%", textAlign: "left", background: "none", border: "none", borderTopStyle: "solid", cursor: onChat ? "pointer" : "default", color: "inherit" }}>
+              {o.portrait_url
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img src={o.portrait_url} alt="" style={{ width: 32, height: 32, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
+                : <span style={{ fontSize: 22 }}>{o.emoji}</span>}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{o.name}</div>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  {o.emoji} {o.where === "work" ? (o.placeId ? `working at ${o.place}` : "at work") : o.where === "class" ? `in class${o.place && o.place !== "class" ? ` at ${o.place}` : ""}` : `away in ${o.place}`}
+                  {o.until ? ` · until ${o.until}` : ""}
+                </div>
+              </div>
+              {o.local && <span data-testid="out-local" className="muted" style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, border: "1px solid var(--border)" }}>nearby</span>}
+            </button>
           ))}
         </section>
       )}
