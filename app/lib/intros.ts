@@ -90,6 +90,22 @@ export async function readyIntros(userId: string, introducerId: string): Promise
   return out;
 }
 
+/** 🛎️ Background: collect the headshots of introductions still waiting on one, so the card is ready (or the introduction cleared
+ *  if the picture service lost it) without anyone having to open the introducer's chat. A few at a time. */
+export async function sweepIntros(max = 5): Promise<number> {
+  const rows = await sql()`select i.id, i.user_id, i.character_id from chat_intros i join users u on u.id = i.user_id
+    where i.status = 'portrait' and not u.paused order by i.created_at limit ${max}`;
+  let done = 0;
+  for (const r of rows) {
+    const c = r.character_id ? await getCharacter(String(r.character_id)) : null;
+    if (!c) { await sql()`update chat_intros set status = 'failed' where id = ${r.id}`; continue; }
+    const st = await checkPortrait(String(r.user_id), c).catch(() => "working" as const);
+    if (st === "failed") { await sql()`update chat_intros set status = 'failed' where id = ${r.id}`; await sql()`delete from chat_characters where id = ${c.id} and intro_status = 'pending'`; continue; }
+    if (st === "done") { await sql()`update chat_intros set status = 'ready' where id = ${r.id}`; done++; }
+  }
+  return done;
+}
+
 /** Meet her: she's on their list (private to them), and she and her introducer know each other. */
 export async function acceptIntro(userId: string, introId: string): Promise<Character> {
   const [i] = await sql()`select id, introducer_id, character_id, kind from chat_intros where id = ${introId} and user_id = ${userId} and status = 'ready'`;
