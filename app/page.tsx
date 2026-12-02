@@ -342,7 +342,12 @@ function Main({ userId, onOut }: { userId: string; onOut: () => void }) {
     if (!r) return;
     setTab("chat");
     // 👥 The two of them met in the doorway: everyone carries on together.
-    if (r.groupId) { bump(); setWithId(null); setGroupId(r.groupId); return; }
+    if (r.groupId) {
+      // The group was only just made on the server, so the list on screen doesn't have it yet: fetch it first, or the screen can't find it.
+      const fresh = await api<{ groups: Group[] }>("/api/groups", { action: "list" }).catch(() => null);
+      if (fresh) setGroups(fresh.groups);
+      bump(); setWithId(null); setGroupId(r.groupId); return;
+    }
     setGroupId(null); setWithId(r.characterId); setChatTick(t => t + 1);
   };
   const leaveIt = async () => {
