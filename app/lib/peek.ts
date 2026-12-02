@@ -13,6 +13,7 @@ import { sceneTime } from "./sceneClock";
 import { isValidTimeZone, formatClock, zonedParts } from "./localTime";
 import { partOfDay } from "./calendar";
 import { inPersonFor } from "./inPerson";
+import { onTheClockAtMine } from "./whereabouts";
 import { myRefs } from "./picagram";
 
 // ⏱️ They're watching a spinner for this one: if a brain drags its feet, the plain description
@@ -82,6 +83,8 @@ export function sceneFallback(who: string, title: string, details: string, time:
  *  the real time of day and what she'd be wearing (her last ICU look from the last few hours, else work or casual clothes). */
 export async function draftIcu(userId: string, ch: Character, adult: boolean, writer?: string, us = false): Promise<string> {
   const together = await inPersonFor(userId, ch.id);
+  // 🏠 Working at your house on the clock counts as being there.
+  const onClockHere = !together && await onTheClockAtMine(userId, ch.id).catch(() => false);
   const rows = (await sql()`select msg.role, msg.content from velo_messages msg
     where msg.user_id = ${userId} and msg.character_id = ${ch.id} and not msg.peek and msg.media_id is null and msg.scene_id is null
     order by msg.created_at desc limit 40`).reverse();
@@ -104,7 +107,7 @@ export async function draftIcu(userId: string, ch: Character, adult: boolean, wr
 WHERE: what the recent chat says (her place, his place, the car, a store…); if it doesn't say, somewhere that fits the time of day and her life.
 OUTFIT: ${lastLook ? "exactly what she wore in THE LAST LOOK (same colors and items), plus only changes the chat mentions since" : `what she said she's wearing, else ${atWork ? `her work clothes (${ch.work_attire})` : `what fits the time and place in her usual style${ch.casual_wear ? ` (${ch.casual_wear})` : ""}`}`}.
 ${ch.explicit_ok && romantic ? "Nudity is fine when it fits." : romantic ? "Flattering and flirty is fine; swimwear at the beach or pool is okay; no nudity or lingerie." : "Family-friendly, fully clothed."} One or two sentences, under 300 characters, no names of real people, output only the description.`,
-    `${together?.place === "home" && ch.live_in ? "WHERE YOU ARE TOGETHER: at home — the house you share, so somewhere in it (the kitchen, the sofa, her room, the back step)\n" : together?.place ? `WHERE YOU ARE TOGETHER: ${together.place}\n` : ""}TIME NOW: ${time} (match the light and sky to it)${atWork ? `\nSHE'S AT WORK HOURS (${ch.job || "work"})` : ""}\nHER LOOK: ${ch.appearance || "(see reference pictures)"}${lastLook ? `\nTHE LAST LOOK: ${lastLook}` : ""}\n\nRECENT CHAT:\n${transcript.slice(-8000) || "(nothing yet)"}`, 300, DRAFT_BUDGET);
+    `${onClockHere ? "WHERE YOU ARE TOGETHER: at the person's house — she's there working, on the clock, so somewhere in the house that fits her job\n" : together?.place === "home" && ch.live_in ? "WHERE YOU ARE TOGETHER: at home — the house you share, so somewhere in it (the kitchen, the sofa, her room, the back step)\n" : together?.place ? `WHERE YOU ARE TOGETHER: ${together.place}\n` : ""}TIME NOW: ${time} (match the light and sky to it)${atWork ? `\nSHE'S AT WORK HOURS (${ch.job || "work"})` : ""}\nHER LOOK: ${ch.appearance || "(see reference pictures)"}${lastLook ? `\nTHE LAST LOOK: ${lastLook}` : ""}\n\nRECENT CHAT:\n${transcript.slice(-8000) || "(nothing yet)"}`, 300, DRAFT_BUDGET);
   const text = raw.replace(/\s+/g, " ").trim();
   if (text) return text.slice(0, 380);
   // No AI answer: still something real to edit.
