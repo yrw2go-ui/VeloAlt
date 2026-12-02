@@ -163,7 +163,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     // 👁️ "ICU" when you're together in person (no scene): the same pop-up, for what you see right now.
     // At home with someone who lives with you, *peek* means the same as ICU: a picture of what you see.
     const icu = !scene && /^\s*\*?\s*(icu|pe(e|a)k)\s*\*?\s*[.!]?\s*$/i.test(t);
-    if (cid && !file && icu && !inPerson) { setErr(character?.live_in ? `ICU and *peek* work when ${character.name}'s home — flip the 🏠 Home toggle.` : "ICU works when you two are together in person — tap 🧍 first."); return; }
+    if (cid && !file && icu && !inPerson && !onClock) { setErr(character?.live_in ? `ICU and *peek* work when ${character.name}'s home — flip the 🏠 Home toggle.` : "ICU works when you two are together in person — tap 🧍 first."); return; }
     if (cid && !file && ((scene && /^\s*\*?\s*pe(e|a)k\s*\*?\s*[.!]?\s*$/i.test(t)) || icu)) {
       setText(""); openPeek(!scene);
       return;
@@ -409,6 +409,17 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     if (!character?.neighbor && !character?.live_in) return;
     data<{ home: boolean }>("athome.get").then(r => setIAmHome(r.home)).catch(() => {});
   }, [character?.id, character?.neighbor, character?.live_in]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 🏠 She works at your house and is on the clock: ICU and peek work without a time together.
+  const [onClock, setOnClock] = useState(false);
+  useEffect(() => {
+    const worksAt = (character as { works_at?: string } | null)?.works_at;
+    if (!cid || worksAt !== "home") { setOnClock(false); return; }
+    let stop = false;
+    const look = () => data<{ on: boolean }>("workhome.get", { characterId: cid }).then(r => { if (!stop) setOnClock(!!r.on); }).catch(() => {});
+    look();
+    const t = setInterval(look, 60_000);
+    return () => { stop = true; clearInterval(t); };
+  }, [cid, (character as { works_at?: string } | null)?.works_at]);
   const setMyHome = async (v: boolean) => { setIAmHome(v); await data("athome.set", { home: v }).catch(() => setIAmHome(!v)); };
   const setHome = async (home: boolean) => {
     if (!cid || busy) return;
@@ -871,8 +882,8 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
                   onClick={() => { setMoreOpen(false); calls.onContinue(); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: calls.have < calls.need ? "var(--muted)" : "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📞↩</span> {calls.continuing ? "Calling…" : "Continue this chat in a call"}</button>}
                 {cid && !scene && <button type="button" role="menuitem" data-testid="scene-open" onClick={() => { setMoreOpen(false); setSceneSheet(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>🎥</span> Start a video chat</button>}
                 {cid && !scene && !inPerson && !character?.live_in && <button type="button" role="menuitem" data-testid="inperson-open" onClick={() => { setMoreOpen(false); setTogetherSheet({ place: "", busy: false }); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>🧍</span> Together in person</button>}
-                {cid && !scene && inPerson && <button type="button" role="menuitem" data-testid="icu-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>👁️</span> ICU — see {who} right now</button>}
-                {cid && !scene && inPerson && <button type="button" role="menuitem" data-testid="us-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(true, true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📸</span> Us — a photo of you and {who}</button>}
+                {cid && !scene && (inPerson || onClock) && <button type="button" role="menuitem" data-testid="icu-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>👁️</span> ICU — see {who} right now</button>}
+                {cid && !scene && (inPerson || onClock) && <button type="button" role="menuitem" data-testid="us-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(true, true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📸</span> Us — a photo of you and {who}</button>}
                 {cid && scene && <button type="button" role="menuitem" data-testid="us-scene-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(false, true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📸</span> Us — both of you on the call</button>}
                 <button type="button" role="menuitem" data-testid="chat-from-gallery" onClick={() => { setMoreOpen(false); setPickGallery(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>🖼️</span> From my gallery</button>
                 {/* 📸 One of you, made to order — the same thing a DM can do. */}

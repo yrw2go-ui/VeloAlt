@@ -90,3 +90,9 @@ export async function whosOut(userId: string, now = Date.now()): Promise<Whereab
   const rank = (x: Whereabouts) => (x.local ? 0 : x.where === "work" ? 1 : x.where === "class" ? 2 : 3);
   return out.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
+
+/** 🏠 She works at your house and is on shift right now: ICU and peek work without a time together. */
+export async function onTheClockAtMine(userId: string, characterId: string): Promise<boolean> {
+  const mine = (await whosOut(userId)).find(x => x.id === characterId);
+  return !!mine && mine.where === "work" && mine.placeId === "home";
+}

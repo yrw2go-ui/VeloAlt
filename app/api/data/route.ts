@@ -6,6 +6,7 @@ import { inPersonFor, startInPerson, endInPerson } from "../../lib/inPerson";
 import { atHome, setAtHome, maybeDropIn, waitingDropIn, answerDropIn, ignoreDropIn } from "../../lib/neighbor";
 import { canShe, sickFor, type Answer } from "../../lib/life";
 import { setHome, isHome } from "../../lib/inPerson";
+import { onTheClockAtMine } from "../../lib/whereabouts";
 import { redoDraft, redoMake } from "../../lib/redo";
 // 🎲 In tests the coin is pinned (set in the test environment only); in the app it's a real coin.
 const luckOf = (b: Record<string, unknown>): "yes" | "no" | undefined =>
@@ -663,6 +664,11 @@ export async function POST(req: NextRequest) {
       }
       // 🏠 A live-in character: is she in or out? (Her own toggle, no asking involved — she lives here.)
       case "home.get":
+      // 🏠 Is she on shift at your house right now? (Then ICU and peek work without being together.)
+      case "workhome.get": {
+        const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
+        return NextResponse.json({ on: !!ch && ch.works_at === "home" ? await onTheClockAtMine(me, ch.id).catch(() => false) : false });
+      }
       case "home.set": {
         const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
         if (!ch) return bad("That character wasn't found.");
@@ -774,7 +780,7 @@ export async function POST(req: NextRequest) {
       case "icu": {
         const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
         if (!ch) return bad("That character wasn't found.");
-        if (!(await inPersonFor(me, ch.id))) return bad(ch.live_in ? `ICU and *peek* work when ${ch.name}'s home — flip the 🏠 Home toggle.` : "ICU works when you two are together in person — tap 🧍 first.");
+        if (!(await inPersonFor(me, ch.id)) && !(await onTheClockAtMine(me, ch.id).catch(() => false))) return bad(ch.live_in ? `ICU and *peek* work when ${ch.name}'s home — flip the 🏠 Home toggle.` : "ICU works when you two are together in person — tap 🧍 first.");
         if (!mediaReady()) return bad("Photos aren't set up yet.");
         if (!allow(`peek:${me}`, [{ ms: 60_000, max: 10 }, { ms: 86_400_000, max: 300 }])) return NextResponse.json({ error: "That's a lot of peeks — try again in a bit." }, { status: 429 });
         const [u] = await db`select adult_confirmed_at from users where id = ${me}`;
