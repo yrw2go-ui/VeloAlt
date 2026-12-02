@@ -152,7 +152,7 @@ export async function maybeDropIn(userId: string, chance = 0.08): Promise<DropIn
 }
 
 /** 🚪 You answered (or headed over): you're together in person, and she picks it up from there. */
-export async function answerDropIn(userId: string, id: string, meetChance = 0.2): Promise<{ characterId: string; groupId?: string; place: string; note: string; marker: string; met?: { who: string; knewEachOther: boolean } } | null> {
+export async function answerDropIn(userId: string, id: string, meetChance = 0.06): Promise<{ characterId: string; groupId?: string; place: string; note: string; marker: string; met?: { who: string; knewEachOther: boolean } } | null> {
   const [d] = await sql()`update chat_dropins set status = 'answered' where id = ${id} and user_id = ${userId} and status = 'waiting' returning character_id, kind`;
   if (!d) return null;
   const c = await getCharacterFor(userId, String(d.character_id)).catch(() => null);
