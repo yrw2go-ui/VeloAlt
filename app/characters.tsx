@@ -1106,8 +1106,8 @@ function WorkWeek({ male = false, attire, setAttire, days, setDays, start, setSt
   worksAt: string; setWorksAt: (v: string) => void;
 }) {
   // ➕ The places you added yourself (Settings → Admin → Place photos) can be a workplace too.
-  const [spots, setSpots] = useState<{ id: string; name: string; emoji: string }[]>(() => PLACES.filter(p => !p.away && p.id !== "home").map(p => ({ id: p.id, name: p.name, emoji: p.emoji })));
-  useEffect(() => { data<{ places: { id: string; name: string; emoji: string; builtin?: boolean; custom?: boolean; away?: boolean; hidden?: boolean }[] }>("places.get").then(r => setSpots((r.places || []).filter(p => (p.builtin || p.custom) && !p.away && !p.hidden))).catch(() => {}); }, []);
+  const [spots, setSpots] = useState<{ id: string; name: string; emoji: string }[]>(() => PLACES.filter(p => !p.away).map(p => ({ id: p.id, name: p.name, emoji: p.emoji })));
+  useEffect(() => { data<{ places: { id: string; name: string; emoji: string; builtin?: boolean; custom?: boolean; away?: boolean; hidden?: boolean }[] }>("places.get").then(r => setSpots([{ id: "home", name: "My house", emoji: "🏠" }, ...(r.places || []).filter(p => (p.builtin || p.custom) && !p.away && !p.hidden)])).catch(() => {}); }, []);
   const plus = (hhmm: string, h: number) => { if (!hhmm) return ""; const [a, b] = hhmm.split(":").map(Number); const t = (a * 60 + b + h * 60) % 1440; return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
   const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   return (
