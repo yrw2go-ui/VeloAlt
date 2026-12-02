@@ -105,6 +105,10 @@ function groupNote(me: string, them: string, others: string[], wrapUp: boolean, 
 }
 
 const CHECKIN = CHECKIN_FIRST;
+// 📸 The cue: when she sends a photo or video, or agrees to send one, her message ends with 📸 — that's what brings up the
+// picture box. (The other ways of noticing a promised photo still work for when she forgets it.)
+const PHOTO_ICON = /📸\s*$/u;
+const PHOTO_ICON_NOTE = "📸 WHEN YOU SEND OR AGREE TO SEND A PHOTO OR VIDEO: end that message with the 📸 emoji — just the one, at the very end, after everything else you say. It's what makes their picture box come up. Use it whenever a photo or video is on its way (you're sending one, or you've said yes to one they asked for), and not otherwise.";
 export type Turn = { role: "user" | "assistant"; content: string; fileId?: string };
 export const aiReady = () => !!(process.env.VELO_MODEL && process.env.ANTHROPIC_API_KEY);
 
@@ -303,6 +307,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
         known,
         namedPeople,
         taste,
+        canSend ? PHOTO_ICON_NOTE : "",
         canSend ? await recentMediaNote(caller.userId, cid, today.tz).catch(() => "") : "",
         // 👗 Her last few outfits, so the next picture isn't the same clothes in the same colour.
         canSend && ch ? await wornLately(caller.userId, cid).catch(() => "") : "",
@@ -642,7 +647,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
   // picture on its way as far as they're concerned, so one is actually made.
   if (canSend && (mode === "chat" || mode === "talk") && reply && !media.some(m => m.status !== "failed")
     && !REFUSES_MEDIA.test(plain(reply))
-    && ((claimsMedia(reply) && (theyAsked || STRONG_CLAIM.test(plain(reply)))) || (theyAsked && agreesMedia(reply)))) {
+    && (PHOTO_ICON.test(reply.trim()) || (claimsMedia(reply) && (theyAsked || STRONG_CLAIM.test(plain(reply)))) || (theyAsked && agreesMedia(reply)))) {
     try {
       const input = await photoInput([{ role: "assistant", content: reply }], "(Your photo/video didn't actually go out. Send it now with send_media — exactly what you just told them you're sending.)");
       // 🛟 No brain would write the tool call: send the plain version rather than let her words and
