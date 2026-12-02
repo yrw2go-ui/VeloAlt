@@ -2,6 +2,7 @@
 // the rest text), strangers and friends like and comment, and the person can post too. Posts keep
 // coming even on days they don't look. Characters know about it: their own posts (and whether the
 // person saw, liked or commented), the person's posts, and when they're out of town on vacation.
+import { friendsOf } from "./friends";
 import { missingSchema, sql } from "./db";
 import { writeText } from "./llm";
 import { brainFor } from "./whichBrain";
@@ -495,16 +496,22 @@ export async function picaNote(userId: string, ch: Character, personName: string
     from pica_posts p where p.user_id = ${userId} and p.author_id = ${ch.id} and p.created_at <= now() and p.created_at > now() - interval '5 days' order by p.created_at desc limit 4`;
   const theirs = await sql()`select p.caption, p.photo, p.created_at::text as at, ${ch.name} = any(p.liked_by) as i_liked,
       (select string_agg(k.text, ' / ') from pica_comments k where k.post_id = p.id and k.author_id = ${ch.id}) as my_comments
-    from pica_posts p where p.user_id = ${userId} and p.author_id is null and p.created_at > now() - interval '5 days' order by p.created_at desc limit 3`;
+    from pica_posts p where p.user_id = ${userId} and p.author_id is null and p.account_id is null and p.created_at > now() - interval '5 days' order by p.created_at desc limit 3`;
+  // 💬 What the women she knows (and you know too) have posted lately: hers to gossip about now and then.
+  const friendIds = (await friendsOf(ch, userId).catch(() => [])).map(f => f.id);
+  const gossip = friendIds.length ? await sql()`select p.caption, p.photo, p.created_at::text as at, c.name as who from pica_posts p join chat_characters c on c.id = p.author_id
+    where p.user_id = ${userId} and p.author_id = any(${friendIds}::uuid[]) and not coalesce(c.pica_hidden, false) and p.created_at <= now() and p.created_at > now() - interval '3 days'
+    order by p.created_at desc limit 3` : [];
   const away = await awayFor(userId, ch.id);
   const ago = (at: string) => { const h = Math.round((Date.now() - Date.parse(at)) / 3600_000); return h < 1 ? "just now" : h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`; };
   const lines = [
     ...mine.map(p => `- ${ago(String(p.at))} you posted ${p.kind === "image" ? `a photo (${String(p.photo).slice(0, 160)})` : "a text post"}: "${String(p.caption).slice(0, 160)}" — ${ramp(Number(p.likes_target), String(p.at))} likes; ${p.seen ? `${who} saw it` : `${who} hasn't seen it yet`}${p.liked ? ", liked it ❤️" : ""}${p.their_comments ? `, commented "${String(p.their_comments).slice(0, 160)}"` : ""}`),
     ...theirs.map(p => `- ${ago(String(p.at))} ${who} posted: "${String(p.caption).slice(0, 160)}"${p.photo ? ` (a photo: ${String(p.photo).slice(0, 120)})` : ""}${p.i_liked ? " — you liked it" : ""}${p.my_comments ? `, you commented "${String(p.my_comments).slice(0, 120)}"` : ""}`),
+    ...gossip.map(p => `- ${ago(String(p.at))} ${String(p.who)} (someone you both know) posted: "${String(p.caption).slice(0, 160)}"${p.photo ? ` (a photo: ${String(p.photo).slice(0, 160)})` : ""}`),
   ];
   const awayLine = away ? `✈️ YOU'RE OUT OF TOWN right now (${away.place}) until ${away.until}: you can't meet up in person until you're back — texts and calls are fine. Talk about the trip naturally.` : "";
   if (!lines.length && !awayLine) return "";
-  return `${lines.length ? `PICAGRAM (the photo app you both use, like Instagram) lately:\n${lines.join("\n")}\nBring it up naturally now and then (e.g. "did you see my post?", or about theirs) — don't list it.` : ""}${awayLine ? `\n${awayLine}` : ""}`.trim();
+  return `${lines.length ? `PICAGRAM (the photo app you both use, like Instagram) lately:\n${lines.join("\n")}\nBring it up naturally now and then (e.g. "did you see my post?", or about theirs) — don't list it. Lines about someone you both know are hers to gossip about now and then, the way a friend would (her outfit, her pose, what she wrote) — never read them out, and only when it fits the chat. Only the lines saying "you posted" are yours; the others are not.` : ""}${awayLine ? `\n${awayLine}` : ""}`.trim();
 }
 
 // 💃 Other accounts: good-looking women who aren't characters — follow them, like their posts, save their pictures.
