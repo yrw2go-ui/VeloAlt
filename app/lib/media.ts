@@ -184,6 +184,7 @@ async function atlasStart(kind: "image" | "video", model: string, prompt: string
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.ATLASCLOUD_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(25_000),
   });
   const raw = await res.text();
   if (!res.ok) {
