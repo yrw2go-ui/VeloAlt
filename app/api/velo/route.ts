@@ -23,6 +23,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const mode: Mode = MODES.includes(body.mode) ? body.mode : "chat";
     const messages: Turn[] = Array.isArray(body.messages) ? body.messages : [];
+    // ▶️ "Continue": she goes on without a new message from them. The nudge is only sent to her, never saved or shown.
+    if (body.continue === true && mode === "chat" && messages.length) messages.push({ role: "user", content: "[Carry on from where you left off: say one more short message, continuing what you were just saying or doing. I'm not replying this time, so don't wait for me or ask me to answer, and don't mention this note.]" });
     if (!messages.length) return NextResponse.json({ error: "No messages provided" }, { status: 400 });
 
     // 🎭 A character's chat or call, with that character's own memory of them.

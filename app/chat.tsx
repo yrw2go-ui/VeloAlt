@@ -240,11 +240,11 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   useEffect(() => () => { turn.current++; }, []);
 
   /** Her reply to the chat so far (after their message, or after a 🎬 scene note). */
-  const respond = async (next: ChatMsg[], myId?: string, retry = 0) => {
+  const respond = async (next: ChatMsg[], myId?: string, retry = 0, cont = false) => {
     const me = retry ? turn.current : ++turn.current;
     if (!retry || retry === 1) { setBusy(true); setErr(""); }
     try {
-      const r = await api<{ reply: string; replyId?: string; home?: boolean; homeMarker?: ChatMsg; changed?: boolean; drafts?: Draft[]; media?: Media[]; react?: string; ask?: { kind: "image" | "video"; description: string; with_me: boolean; with_them: boolean; of_person: string; same_moment: boolean }; brainDown?: boolean; by?: "claude" | "alt" }>("/api/velo", { mode: "chat", messages: realMsgs(next), timeZone: timeZone(), name, ...thread, saveReply: true, asks: true, ...(myId ? { replyTo: myId } : {}), ...(retry ? { retry: true } : {}) }, { retry: false });
+      const r = await api<{ reply: string; replyId?: string; home?: boolean; homeMarker?: ChatMsg; changed?: boolean; drafts?: Draft[]; media?: Media[]; react?: string; ask?: { kind: "image" | "video"; description: string; with_me: boolean; with_them: boolean; of_person: string; same_moment: boolean }; brainDown?: boolean; by?: "claude" | "alt" }>("/api/velo", { mode: "chat", messages: realMsgs(next), timeZone: timeZone(), name, ...thread, saveReply: true, asks: true, ...(myId ? { replyTo: myId } : {}), ...(cont ? { continue: true } : {}), ...(retry ? { retry: true } : {}) }, { retry: false });
       if (turn.current !== me) return;
       if (r.brainDown) {
         setBusy(false);
@@ -254,7 +254,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
           data("messages.add", { ...thread, messages: [{ role: "assistant", content: r.reply }] }).catch(() => {});
         }
         if (retry === 1) await marker("wait");
-        setTimeout(() => { if (turn.current === me) respond(next, myId, retry ? 2 : 1); }, retry ? 30_000 : 5_000);
+        setTimeout(() => { if (turn.current === me) respond(next, myId, retry ? 2 : 1, cont); }, retry ? 30_000 : 5_000);
         return;
       }
       if (retry >= 2) await marker("back");
@@ -885,6 +885,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
                 {cid && !scene && (inPerson || onClock) && <button type="button" role="menuitem" data-testid="icu-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>👁️</span> ICU — see {who} right now</button>}
                 {cid && !scene && (inPerson || onClock) && <button type="button" role="menuitem" data-testid="us-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(true, true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📸</span> Us — a photo of you and {who}</button>}
                 {cid && scene && <button type="button" role="menuitem" data-testid="us-scene-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(false, true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📸</span> Us — both of you on the call</button>}
+                <button type="button" role="menuitem" data-testid="chat-continue" disabled={busy || !msgs?.length} onClick={() => { setMoreOpen(false); void respond(msgsRef.current, undefined, 0, true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>▶️</span> Continue</button>
                 <button type="button" role="menuitem" data-testid="chat-from-gallery" onClick={() => { setMoreOpen(false); setPickGallery(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>🖼️</span> From my gallery</button>
                 {/* 📸 One of you, made to order — the same thing a DM can do. */}
                 <button type="button" role="menuitem" data-testid="chat-my-photo" onClick={() => { setMoreOpen(false); setMySheet(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📸</span> A photo of you</button>
