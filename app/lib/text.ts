@@ -120,7 +120,10 @@ export function noJargon(t: string): string {
 const SENT_NOTE = /\s*[([](?:(?:i\s+)?(?:just\s+)?(?:sent|sends|sending|attached|attaching|shared)\s+(?:you\s+)?(?:an?\s+|the\s+|my\s+)?(?:pic|picture|photo|image|selfie|video|vid|clip|snap|shot)s?|(?:pic|picture|photo|image|selfie|video|vid|clip|snap|shot)s?\s+(?:sent|attached|shared))\b[^)\]]*[)\]]/gi;
 export const dropSentNote = (t: string) => t.replace(SENT_NOTE, " ").replace(/[ \t]{2,}/g, " ").replace(/^[ \t]+|[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
 
-export const cleanReply = (t: string) => noJargon(dropSentNote(dropWrittenCall(dropThoughts(dropMeta(stripScaffolding(cleanTags(t)))))));
+// 🧍🎬🎥 Those icons at the start of a line are the app's own "we met up / video chat" notes, shown as small centred bubbles.
+// A reply that copies one from the history would turn into one, so a leading icon is taken off.
+const dropMarkerLead = (t: string) => t.replace(/^\s*(?:[\u{1F9CD}\u{1F3AC}\u{1F3A5}]\uFE0F?(?:\u200D[\u2640\u2642]\uFE0F?)?\s*)+/u, "");
+export const cleanReply = (t: string) => dropMarkerLead(noJargon(dropSentNote(dropWrittenCall(dropThoughts(dropMeta(stripScaffolding(cleanTags(t))))))));
 
 /**
  * 💭 Thoughts you plant. Anything the person types in [square brackets] isn't something they said
