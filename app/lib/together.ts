@@ -1,6 +1,6 @@
 // 🧍🎥 Being together: in person, on a video chat, or at a group meet-up.
 //
-// Two at a time, no more — the rest of your characters carry on texting as usual. A time together
+// Three at a time, no more — the rest of your characters carry on texting as usual. A time together
 // can run for days of real time; for the people in it, it's still the same occasion. No days pass,
 // nobody notices a gap, and nobody says "where have you been". Ordinary time starts again the
 // moment it ends.
@@ -8,7 +8,7 @@ import { sql } from "./db";
 import { HOME } from "./inPerson";
 
 /** How many times together you can have running at once. */
-export const MAX_TOGETHER = 2;
+export const MAX_TOGETHER = 3;
 
 export type Busy = { who: string; what: "in person" | "video chat" | "meet-up" };
 
@@ -33,8 +33,8 @@ export async function roomForMore(userId: string, exclude?: string | null): Prom
   const on = await togetherNow(userId).catch(() => []);
   const others = exclude ? on.filter(b => b.who.toLowerCase() !== String(exclude).toLowerCase()) : on;
   if (others.length < MAX_TOGETHER) return null;
-  const list = others.slice(0, MAX_TOGETHER).map(b => `${b.who} (${b.what})`).join(" and ");
-  return `You're already with ${list}. Finish one of those first — two at a time is the most you can keep up with.`;
+  const list = others.slice(0, MAX_TOGETHER).map(b => `${b.who} (${b.what})`).join(", ");
+  return `You're already with ${list}. Finish one of those first — three at a time is the most you can keep up with.`;
 }
 
 /** 🕒 While you're together: however long it's really taken, it's still the same occasion. */
