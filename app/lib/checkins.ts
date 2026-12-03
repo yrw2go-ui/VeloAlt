@@ -69,7 +69,7 @@ async function checkIn(u: { id: string; email: string; name: string | null; time
 }
 
 /** A photo of what she's up to right now, to go with her check-in — or null if not this time. */
-async function momentPhoto(userId: string, ch: Character, text: string, tz: string, force: boolean): Promise<Media | null> {
+export async function momentPhoto(userId: string, ch: Character, text: string, tz: string, force: boolean): Promise<Media | null> {
   if (!mediaReady()) return null;
   const level = await closeness(userId, ch);
   if (!force && Math.random() > CHECKIN_PIC_CHANCE[level]) return null;
