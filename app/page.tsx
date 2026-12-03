@@ -582,6 +582,17 @@ function Settings({ name, setName, onOut, profile, onProfile, onMyPictures, char
   const [draft, setDraft] = useState(name);
   const [saved, setSaved] = useState(false);
   useEffect(() => setDraft(name), [name]);
+  // 👋 Everyone they haven't talked with in 3 days texts first (and one sends a photo).
+  const [reaching, setReaching] = useState(false);
+  const [reached, setReached] = useState("");
+  const reachOut = async () => {
+    setReaching(true); setReached("");
+    try {
+      const r = await data<{ reached: string[]; pic: string | null }>("reachout.all");
+      setReached(r.reached.length ? `${r.reached.join(", ")} reached out${r.pic ? ` — ${r.pic} sent a photo too 📸` : ""}.` : "Everyone's talked with you in the last 3 days.");
+    } catch (e) { setReached(e instanceof Error ? e.message : "Couldn't do that."); }
+    setReaching(false);
+  };
   const dirty = draft.trim() !== name.trim();
   const save = async () => {
     const n = draft.trim().slice(0, 80);
@@ -590,6 +601,11 @@ function Settings({ name, setName, onOut, profile, onProfile, onMyPictures, char
   };
   return (
     <div style={{ width: "100%", minWidth: 0, maxWidth: "100%", padding: 16, display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="card">
+        <button className="btn" onClick={reachOut} disabled={reaching} data-testid="reach-out" style={{ width: "100%" }}>{reaching ? "Reaching out…" : "👋 Have everyone reach out"}</button>
+        <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>Anyone you haven&apos;t talked with in 3 days texts you first, in their own way — and one of them sends a photo too.</div>
+        {reached && <div style={{ fontSize: 13.5, marginTop: 6 }} data-testid="reach-out-result">{reached}</div>}
+      </div>
       <div className="card">
         <div style={{ fontWeight: 700, marginBottom: 8 }}>What should Velo call you?</div>
         <div className="row">

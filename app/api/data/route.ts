@@ -665,6 +665,11 @@ export async function POST(req: NextRequest) {
       // 🏠 A live-in character: is she in or out? (Her own toggle, no asking involved — she lives here.)
       case "home.get":
       // 🏠 Is she on shift at your house right now? (Then ICU and peek work without being together.)
+      // 👋 Settings → Reach out: everyone quiet for 3 days texts first, one of them with a photo.
+      case "reachout.all": {
+        const { reachOut } = await import("../../lib/reachOut");
+        return NextResponse.json(await reachOut(me, c.email));
+      }
       case "workhome.get": {
         const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
         return NextResponse.json({ on: !!ch && ch.works_at === "home" ? await onTheClockAtMine(me, ch.id).catch(() => false) : false });
