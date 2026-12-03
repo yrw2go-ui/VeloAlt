@@ -16,6 +16,7 @@ export const PLACES: Place[] = [
   { id: "ymca", name: "YMCA Gym", emoji: "🏋️", open: "05:00", close: "00:00" },
   { id: "park", name: "SH State Park", emoji: "🌲", open: "07:00", close: "22:00" },
   { id: "mancave", name: "My house - mancave", emoji: "🎮", open: "", close: "" },
+  { id: "secretroom", name: "My house - secret room", emoji: "🚪", open: "", close: "" },
   { id: "polebarn", name: "My house - pole barn + yard", emoji: "🏡", open: "", close: "" },
   { id: "home", name: "My house", emoji: "🏠", open: "", close: "" },
   { id: "starbucks", name: "Starbucks", emoji: "☕", open: "05:00", close: "19:00" },
