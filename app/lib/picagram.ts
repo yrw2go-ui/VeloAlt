@@ -213,7 +213,7 @@ async function generateDay(userId: string, day: string, isToday: boolean): Promi
     if (p.kind === "image" && photo) {
       media = await startMedia(userId, { kind: "image", with_me: true, they_asked: true, description: photo },
         { characterId: c.id, who: c.name, appearance: c.appearance, refs: await referenceUrls(c), romantic: romanticFor(c, u.adult), mood: mediaMood(c.traits), offer: false, pica: true,
-          other: friend && friend.id !== c.id ? { name: friend.name, refs: await referenceUrls(friend), appearance: friend.appearance } : null }).catch(e => { if (!(e instanceof MediaError)) console.error("pica: photo", e instanceof Error ? e.message : e); return null; });
+          other: friend && friend.id !== c.id ? { name: friend.name, refs: await referenceUrls(friend), appearance: friend.appearance } : null }).catch(e => { console.error("pica: photo dropped", e instanceof Error ? e.message : e); return null; });
     }
     const big = !!c.big_following;
     const fc = (Array.isArray(p.friend_comments) ? p.friend_comments : []).map(x => ({ c: byName.get(String(x.from || "").toLowerCase()), text: noJargon(scrub(String(x.text || ""))).slice(0, 300) })).filter(x => x.c && x.c.id !== c.id && x.text && lk.knownBy.includes(x.c.name)).slice(0, Math.random() < 0.5 ? 1 : 0);
