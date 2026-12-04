@@ -237,7 +237,7 @@ export async function peopleToGift(userId: string, listed?: Gift[]) {
     (select a.id, a.name, a.handle, null as voice_kind, f.url as face, 1 as rank from pica_accounts a
       left join velo_media m on m.id = a.avatar_media_id left join velo_files f on f.id = m.file_id
       where a.user_id = ${userId} and a.followed and a.character_id is null and not a.mine
-      order by a.name limit 40)
+      order by a.name limit 500)
     order by rank, name`;
   const chars = rows.filter(r => Number(r.rank) === 0);
   const accounts = rows.filter(r => Number(r.rank) === 1);
