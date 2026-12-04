@@ -1,4 +1,4 @@
-// 🎁 Picagifts: send someone a present or a bit of money. Thirty things to choose from, a handful
+// 🎁 Picagifts: send someone a present or a bit of money. Plenty to choose from, a handful
 // in the shop each week, and everyone keeps a wishlist that moves on as the weeks do.
 //
 // It isn't only a nice gesture: for two days afterwards she's warmer (the Flirty slider nudges up),
@@ -51,6 +51,16 @@ export const GIFTS: Gift[] = [
   { id: "flowers", brand: "Flowers", name: "a dozen roses, delivered", kind: "home", price: 75, emoji: "🌹" },
   { id: "bose-speaker", brand: "Bose", name: "SoundLink speaker", kind: "tech", price: 149, emoji: "🔊" },
   { id: "cartier-love", brand: "Cartier", name: "Love bracelet", kind: "jewellery", price: 7350, emoji: "💛" },
+  { id: "hm-yoga-set", brand: "H&M", name: "cropped tank top and yoga shorts set (light colors)", kind: "clothes", price: 45, emoji: "🩳" },
+  { id: "speedo-onepiece", brand: "Speedo", name: "iridescent backless high-cut one-piece swimsuit with cutouts", kind: "clothes", price: 220, emoji: "🩱" },
+  { id: "prada-bodysuit", brand: "Prada", name: "high-cut tiger-print nylon bodysuit", kind: "clothes", price: 144, emoji: "🐯" },
+  { id: "rl-peacoat", brand: "Ralph Lauren", name: "cropped plaid button-up peacoat", kind: "clothes", price: 318, emoji: "🧥" },
+  { id: "ck-tee", brand: "Calvin Klein", name: "white baggy scoop-neck off-shoulder tee", kind: "clothes", price: 33, emoji: "👚" },
+  { id: "vs-tankini", brand: "Victoria's Secret", name: "plaid tankini swimsuit", kind: "clothes", price: 98, emoji: "👙" },
+  { id: "creed-vi-water", brand: "Creed", name: "Virgin Island Water perfume", kind: "beauty", price: 325, emoji: "🧴" },
+  { id: "dior-minidress", brand: "Dior", name: "low-cut flared minidress in her favorite color", kind: "clothes", price: 600, emoji: "👗" },
+  { id: "gucci-cap", brand: "Gucci", name: "ballcap with a plaid bill in her favorite color", kind: "clothes", price: 62, emoji: "🧢" },
+  { id: "oakley-sport", brand: "Oakley", name: "Sport sunglasses", kind: "beauty", price: 210, emoji: "🕶️" },
   // 👙 One of each of these is in the shop every week — a different one each time, never none.
   { id: "triangl-bikini", brand: "Triangl", name: "neoprene bikini", kind: "clothes", price: 99, emoji: "👙", slot: "bikini" },
   { id: "frankies-bikini", brand: "Frankies Bikinis", name: "Marley triangle bikini", kind: "clothes", price: 150, emoji: "👙", slot: "bikini" },
