@@ -10,6 +10,8 @@ import { closeness, type Closeness } from "./momentPics";
 import { makeCharacter } from "./makeCharacter";
 import { scrub } from "./secrets";
 import { homeOf, livesNote } from "./where";
+import { writeText } from "./llm";
+import { brainFor } from "./whichBrain";
 
 export const MAX_INTROS = 5;
 const RANGE: Record<Closeness, [number, number] | null> = { new: null, warm: [70, 120], close: [45, 90] };
@@ -127,3 +129,29 @@ export async function declineIntro(userId: string, introId: string): Promise<voi
   if (i?.character_id) await sql()`delete from chat_characters where id = ${i.character_id} and owner_id = ${userId} and intro_status = 'pending'`;
 }
 export class IntroError extends Error {}
+
+/** 💬 Once they say yes: she says WHY she wanted them to meet (a real, specific reason from who the two of them are
+ *  and what you two talk about), and the new person texts hello knowing it. Both are saved into the right chats; the
+ *  introducer's line comes back so it can show at once. */
+export async function introWords(userId: string, introId: string): Promise<string | null> {
+  const [i] = await sql()`select introducer_id, character_id, kind from chat_intros where id = ${introId} and user_id = ${userId} and status = 'accepted'`;
+  if (!i?.character_id) return null;
+  const ch = await getCharacter(String(i.introducer_id)), her = await getCharacter(String(i.character_id));
+  if (!ch || !her) return null;
+  const [u] = await sql()`select name from users where id = ${userId}`;
+  const recent = (await sql()`select role, content from velo_messages where user_id = ${userId} and character_id = ${ch.id} and not peek and content not like '🧍 %' and content not like '🎬 %' and content not like '🎥 %'
+    order by created_at desc limit 14`).reverse().map(r => `${r.role === "assistant" ? ch.name : (u?.name || "Them")}: ${String(r.content).slice(0, 220)}`).join("\n");
+  const bio = (c: Character) => `${c.name} — ${[c.personality, c.backstory, c.job && `job: ${c.job}`, c.hobbies && `hobbies: ${c.hobbies}`].filter(Boolean).join("; ").slice(0, 600)}`;
+  const raw = await writeText(await brainFor(userId),
+    `You write two short texts for a chat app, for the moment ${u?.name || "the user"} said yes to meeting ${ch.name}'s ${i.kind} ${her.name}. Reply with ONLY JSON: {"from":"...","hers":"..."}.
+"from" is ${ch.name} talking to ${u?.name || "them"}, in her own voice, now that they agreed: say WHY she wanted them two to meet — one specific, believable reason that comes from who these people are and what ${ch.name} and ${u?.name || "them"} have been talking about (something ${her.name} is like or good at, something going on in their life, something they'd get along over) — never a vague "you'd get along". 1-3 short sentences, you may add one *italic action*. Name ${her.name}.
+"hers" is ${her.name}'s first text to ${u?.name || "them"}, in her own voice: she knows ${ch.name} sent her, and she nods to that same reason without repeating it. 1-2 short sentences. Neither text is generic, neither says "nice to meet you" in a stock way, and no emoji unless it fits her.`,
+    `${ch.name}: ${bio(ch)}\nRelationship to ${u?.name || "them"}: ${ch.relation || "close"}\n${her.name} (${ch.name}'s ${i.kind}): ${bio(her)}\n\nRECENT CHAT:\n${recent || "(none yet)"}`, 400);
+  let from = "", hers = "";
+  try { const j = JSON.parse((raw.match(/\{[\s\S]*\}/) || ["{}"])[0]); from = String(j.from || ""); hers = String(j.hers || ""); } catch { return null; }
+  from = scrub(from.replace(/\s+/g, " ").trim().slice(0, 500)); hers = scrub(hers.replace(/\s+/g, " ").trim().slice(0, 400));
+  if (from.length < 8) return null;
+  await sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'assistant', ${from}, ${ch.id})`;
+  if (hers.length >= 4) await sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'assistant', ${hers}, ${her.id})`;
+  return from;
+}
