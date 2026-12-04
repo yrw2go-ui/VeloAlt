@@ -451,11 +451,12 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
           // change it, or drop it) themselves — the same two steps as a peek. Her own idea is
           // still just an offer.
           if (asked && mode === "chat" && opts.asks === true) {
-            const i = input as { kind?: unknown; description?: unknown; with_me?: unknown; with_them?: unknown; of_person?: unknown; same_moment?: unknown };
+            const i = input as { kind?: unknown; description?: unknown; with_me?: unknown; with_them?: unknown; of_person?: unknown; of_stranger?: unknown; same_moment?: unknown };
+            const stranger = typeof i.of_stranger === "string" ? i.of_stranger.replace(/\s+/g, " ").trim().slice(0, 200) : "";
             ask = {
               kind: i.kind === "video" ? "video" : "image",
-              description: scrubText(String(i.description || "")).replace(/\s+/g, " ").trim().slice(0, 1500),
-              with_me: i.with_me !== false, with_them: i.with_them === true,
+              description: scrubText(`${stranger ? `${stranger}. ` : ""}${String(i.description || "")}`).replace(/\s+/g, " ").trim().slice(0, 1500),
+              with_me: i.with_me !== false && !stranger, with_them: i.with_them === true,
               of_person: typeof i.of_person === "string" ? i.of_person.slice(0, 60) : "",
               same_moment: i.same_moment === true,
             };
