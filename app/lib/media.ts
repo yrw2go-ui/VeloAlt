@@ -164,7 +164,8 @@ export const SEND_MEDIA_TOOL = (who: string, romantic = false, explicitOk = fals
     type: "object",
     properties: {
       kind: { type: "string", enum: ["image", "video"] },
-      with_me: { type: "boolean", description: `true if you (${who}) are in it (a selfie or a shot of you)` },
+      with_me: { type: "boolean", description: `true ONLY if you (${who}) yourself are in it (a selfie or a shot of you). false for a picture of someone else.` },
+      of_stranger: { type: "string", description: `Use when the picture is of someone ELSE who is not you and not someone you know of: a person you just met, a random girl, someone you saw. Say briefly what they look like. Your own reference photos are then NOT used, so with_me must be false.` },
       with_them: { type: "boolean", description: "true if the person you're talking to is in it WITH you — only when you're actually together (in person, or at home if you live with them), or it's a photo from a time you were. Never when you're apart." },
       of_person: { type: "string", description: "Name of one of the other people in their life you know of (from OTHER PEOPLE IN THEIR LIFE YOU KNOW OF, or the person you're seeing), if they're in it — e.g. a pic of her when she comes up. Only them; never real people." },
       they_asked: { type: "boolean", description: "true only if their latest message asked you for a photo/video" },
@@ -253,7 +254,9 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
   const nobodyElse = !a.of_person && !(typeof a.of_stranger === "string" && a.of_stranger.trim()) && !ctx.other && !ctx.people?.length && !ctx.peek && !ctx.pica && a.with_me !== false;
   const saysHer = !!ctx.who && new RegExp(`\\b${ctx.who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(desc);
   const saysMe = /\b(selfie|myself|of me|me (at|in|on|with|and|by|outside|inside)|i'm|i am)\b/i.test(desc);
-  const withMe = a.with_me === true || (nobodyElse && ctx.refs.length > 0 && (saysHer || saysMe));
+  // 🙅 A picture of someone else (a girl he just met): never built from his own reference photos.
+  const stranger = typeof a.of_stranger === "string" ? a.of_stranger.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+  const withMe = !stranger && (a.with_me === true || (nobodyElse && ctx.refs.length > 0 && (saysHer || saysMe)));
   // 👥 Someone else they know of can be in it (her references first), with or without them.
   const o = ctx.other;
   // 📸 Same moment as her last photo (same day, place, outfit): that photo leads the references.
@@ -290,7 +293,7 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
     ? (oRefs.length ? `${fill(w.ref_other, { other: o.name, s_other: theirs ? "s" : "", s_other_v: theirs ? "" : "s" })} ` : o.appearance ? `${o.name}: ${o.appearance}. ` : `${o.name}. `)
       + (withMe ? (meRefs.length ? `${both} ` : ctx.appearance ? `With ${ctx.who}: ${ctx.appearance}. ` : "") : "")
     : prev ? `${fill(w.same_moment, { her: ctx.who, prev: prev.description ? ` ("${String(prev.description).slice(0, 160)}")` : "" })} ${meRefs.length ? `${both} ` : ""}`
-    : withMe ? (ref ? `${fill(w.ref, { her: ctx.who, s: many ? "s" : "" })} ` : ctx.appearance ? `${ctx.who}: ${ctx.appearance}. ` : "") : "";
+    : withMe ? (ref ? `${fill(w.ref, { her: ctx.who, s: many ? "s" : "" })} ` : ctx.appearance ? `${ctx.who}: ${ctx.appearance}. ` : "") : stranger ? `A picture of ${stranger} (not ${ctx.who}). ` : "";
   const style = ctx.explicitOk ? "Adult content allowed: explicit and nude is fine when it fits" : ctx.romantic ? w.style_romantic : w.style_family;
   // 🤳 No stray hands or phones: only a mirror selfie shows the phone; otherwise the shot IS the camera.
   const mirror = /\bmirror\b/i.test(desc), selfie = /\bselfie\b/i.test(desc), shooter = o && !withMe ? o.name : ctx.who;
