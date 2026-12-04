@@ -210,7 +210,12 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     if (!intro) return;
     setIntroBusy(true);
     try {
-      if (yes) { const r = await data<{ character: { id: string; name: string; portrait_url: string | null } }>("intros.accept", { id: intro.id }); onNewCharacter?.(r.character); }
+      if (yes) {
+        const r = await data<{ character: { id: string; name: string; portrait_url: string | null }; said?: string | null }>("intros.accept", { id: intro.id });
+        // 💬 Why she wanted them to meet, from her, right here in her chat.
+        if (r.said) setMsgs(list => [...(list || []), { at: new Date().toISOString(), role: "assistant", content: r.said! }]);
+        onNewCharacter?.(r.character);
+      }
       else await data("intros.decline", { id: intro.id });
       setIntro(null);
     } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't do that."); }

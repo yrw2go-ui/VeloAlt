@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { duePlans, setPlanStatus, planNow, planLater, arriving } from "../../lib/plans";
-import { readyIntros, acceptIntro, declineIntro, IntroError } from "../../lib/intros";
+import { readyIntros, acceptIntro, introWords, declineIntro, IntroError } from "../../lib/intros";
 import { peekAt, draftPeek, draftIcu } from "../../lib/peek";
 import { inPersonFor, startInPerson, endInPerson } from "../../lib/inPerson";
 import { atHome, setAtHome, maybeDropIn, waitingDropIn, answerDropIn, ignoreDropIn } from "../../lib/neighbor";
@@ -537,7 +537,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ intros: await readyIntros(me, ch.id) });
       }
       case "intros.accept":
-        try { return NextResponse.json({ character: await acceptIntro(me, String(b.id || "")) }); }
+        try {
+          const character = await acceptIntro(me, String(b.id || ""));
+          const said = await introWords(me, String(b.id || "")).catch(e => { console.error("intros: words", e instanceof Error ? e.message : e); return null; });
+          return NextResponse.json({ character, said });
+        }
         catch (e) { if (e instanceof IntroError) return bad(e.message); throw e; }
       case "intros.decline":
         await declineIntro(me, String(b.id || ""));
