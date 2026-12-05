@@ -32,11 +32,15 @@ export function dayList(ds: number[]): string {
 /** Her standing schedule, for her persona (empty if none is set). */
 export function scheduleText(w: Work): string {
   const ds = days(w), cs = days(asClass(w));
-  if (!ds.length && !hasHours(w) && !w.work_attire && !cs.length && !w.school) return "";
+  // 🎓 No days and times set for class: she has no timetable, so she isn't "in class" — not on a Saturday,
+  // not any morning. Without this she makes it up from her job or her backstory.
+  const noTimetable = !hasClass(w) && !cs.length ? "NO CLASS TIMETABLE IS SET FOR YOU: don't say you're in class, in a lecture, or heading to class unless they told you so in this chat." : "";
+  if (!ds.length && !hasHours(w) && !w.work_attire && !cs.length && !w.school) return noTimetable;
   const parts = [
     ds.length ? `YOUR WORK WEEK (${w.part_time ? "part-time" : "full-time"}): ${dayList(ds)}${hasHours(w) ? `, ${clock12(w.work_start!)}–${clock12(w.work_end!)}` : ""}; off ${DAYS.filter((_, i) => !ds.includes(i)).join(", ") || "no days"}.` : hasHours(w) ? `YOUR WORK HOURS: ${clock12(w.work_start!)}–${clock12(w.work_end!)}.` : "",
     w.work_attire ? `WHAT YOU WEAR TO WORK: ${w.work_attire}` : "",
     cs.length ? `YOUR CLASSES${w.school ? ` (${w.school})` : ""}: ${dayList(cs)}${hasClass(w) ? `, ${clock12(w.class_start!)}–${clock12(w.class_end!)}` : ""}; no classes ${DAYS.filter((_, i) => !cs.includes(i)).join(", ") || "no days"}. Live the term: assignments, a test coming up, a lecture that dragged, people on your course. The school year runs from the second Monday of September to the first Friday of June, with a fortnight off at Christmas, the whole week of Thanksgiving, a week of spring break in March, and no class on holidays that fall on a weekday. The summer in between is your long break.` : w.school ? `YOU STUDY AT: ${w.school}` : "",
+    noTimetable,
   ].filter(Boolean);
   return parts.join("\n");
 }
