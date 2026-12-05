@@ -208,7 +208,11 @@ async function generateDay(userId: string, day: string, isToday: boolean): Promi
     const at = new Date(times[i]);
     const caption = noJargon(scrub(String(p.caption || ""))).slice(0, 600), photo = scrub(String(p.photo || "")).slice(0, 600);
     const lk = links.get(c.id) || { knows: [], knownBy: [] };
-    const friend = p.with && lk.knows.some(n => n.toLowerCase() === String(p.with).toLowerCase()) ? byName.get(String(p.with).toLowerCase()) : undefined;
+    const friendAll = p.with && lk.knows.some(n => n.toLowerCase() === String(p.with).toLowerCase()) ? byName.get(String(p.with).toLowerCase()) : undefined;
+    // 🙅 Her friend's reference photos go in only when the picture itself shows them. A caption can name a
+    // coworker ("lunch with Lizzy") while the photo is just her — references for someone who isn't in it
+    // only confuse the picture.
+    const friend = friendAll && [friendAll.name, friendAll.name.split(/\s+/)[0]].some(n => new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(photo)) ? friendAll : undefined;
     let media: Media | null = null;
     if (p.kind === "image" && photo) {
       media = await startMedia(userId, { kind: "image", with_me: true, they_asked: true, description: photo },
