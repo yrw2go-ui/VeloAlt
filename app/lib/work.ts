@@ -46,7 +46,9 @@ export function scheduleText(w: Work): string {
 }
 
 // 🎓 Class, not work: a student's "shift" is her timetable, so the app says class and the chip is orange.
-const SCHOOL = /\b(student|school|college|university|classes?|coursework|lectures?|semester|campus|nursing school|law school|grad school|undergrad|phd|studying)\b/i;
+// Only someone who is a student: a job that merely mentions classes, a school or a college (teaches classes,
+// works at a university) is work, not class.
+const SCHOOL = /\b(students?|studying|undergrad|undergraduate|phd|nursing school|law school|med school|grad school|coursework)\b/i;
 export const inClass = (w: Work) => SCHOOL.test(`${w.job || ""} ${w.work_attire || ""}`);
 
 /** On summer break with a job as well: work decides her day, and she mentions the break. */
