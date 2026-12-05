@@ -12,7 +12,7 @@ import { lightModel } from "./lightModel";
 import { eventsNote } from "./events";
 import { placesNote } from "./placePhotos";
 import { claimsMedia, mentionsMedia, askedForMedia, agreesMedia, plain } from "./mediaWords";
-import { cleanReply, isMeta, isOnlyEmoji, writtenCall, orphanDescription, dropOrphanDescription } from "./text";
+import { cleanReply, isMeta, isOnlyEmoji, writtenCall, writtenPromise, orphanDescription, dropOrphanDescription } from "./text";
 
 // 💭 She wrote something, but it was all thoughts in brackets: nothing to say out loud.
 const nothingButThoughts = (t: string) => /[\p{L}\p{N}]/u.test(t) && !cleanReply(t);
@@ -422,7 +422,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
   const takeReact = (t: string) => t.replace(REACT_TAG, (_, e: string) => { if (!react && REACTIONS.includes(e)) react = e; return ""; }).trim();
   // 💭 True once a brain has answered with nothing but its own thoughts in brackets.
   let thoughtsOnly = false;
-  let changed = false;
+  let changed = false, promisedNow = false;
   const sources = new Map<string, string>(); // url → title, from the web pages she cited
   const maxTokens = mode === "talk" || mode === "errand" || mode === "sms" ? 4000 : 8000;
 
@@ -470,7 +470,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
           return { ok: true, tell_them: `It's on its way (${m.kind === "image" ? "about a minute" : "a few minutes"}); it'll show up on their screen by itself when ready. Mention you're sending it, then keep the conversation going.` };
         })()
         : name === "plan_hangout" && ch ? await runPlanTool(caller.userId, ch.id, input, today.date)
-        : name === "text_them_later" && ch ? await runPromiseTool(caller.userId, ch.id, input, today.tz)
+        : name === "text_them_later" && ch ? (promisedNow = true, await runPromiseTool(caller.userId, ch.id, input, today.tz))
         : isMemoryTool(name) ? await runMemoryTool(caller, name, input, cid)
         : isReminderTool(name) && !ch ? await runReminderTool(caller, name, input, today.tz)
         : isProTool(name) && pro ? await runProTool(caller, name, input, drafts)
@@ -632,6 +632,15 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
       const out = await runTool("send_media", { kind: "image", description: stranded, with_me: false, they_asked: true });
       if (out.isError) console.warn("velo: stranded description", out.content.slice(0, 200));
     } catch (e) { if (!(e instanceof HandledRetry)) console.error("velo: stranded description", e instanceof Error ? e.message : e); }
+  }
+  // ⏰ She wrote the promise's arguments out as lines instead of making the call: make it now, so the text
+  // she agreed to really comes (cleanReply takes the lines out of what shows).
+  const writtenP = ch && reply && !promisedNow ? writtenPromise(reply) : null;
+  if (writtenP) {
+    try {
+      const out = await runTool("text_them_later", writtenP);
+      if (out.isError) console.warn("velo: written-out promise", out.content.slice(0, 200));
+    } catch (e) { if (!(e instanceof HandledRetry)) console.error("velo: written-out promise", e instanceof Error ? e.message : e); }
   }
   const written = canSend && reply ? writtenCall(reply) : null;
   if (written && !media.some(m => m.status !== "failed")) {

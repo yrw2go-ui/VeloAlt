@@ -91,6 +91,20 @@ export function orphanDescription(t: string): string | null {
 export const dropOrphanDescription = (t: string) =>
   (orphanDescription(t) ? t.replace(ORPHAN, "") : t).replace(/[\s:\-]+$/, "").trim();
 
+// ⏰ …and "text me at 3:20" can leak the same way: the promise's own arguments written out as lines under
+// her words ("- local_datetime: 2026-12-05T15:20", "- about: …"). Never a message; read (so the text
+// really is promised) and cut out.
+const ARG_LINE = /^[ \t]*[-*\u2022]?[ \t]*(local_datetime|about)[ \t]*[:=][ \t]*(.*)$/gim;
+export type WrittenPromise = { local_datetime: string; about: string };
+export function writtenPromise(t: string): WrittenPromise | null {
+  const got: Record<string, string> = {};
+  for (const m of (t || "").matchAll(ARG_LINE)) got[m[1].toLowerCase()] = m[2].trim().replace(/^["'\u201C]|["'\u201D]$/g, "").trim();
+  const at = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.exec(got.local_datetime || "");
+  return at ? { local_datetime: at[0], about: (got.about || "").slice(0, 300) || "a text they asked for" } : null;
+}
+export const dropWrittenArgs = (t: string) =>
+  t.replace(ARG_LINE, " ").replace(/[ \t]{2,}/g, " ").replace(/^[ \t]+|[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+
 /** Strips tool-call scaffolding and code fences a model leaked into its reply. */
 export function stripScaffolding(t: string): string {
   const out = t.replace(/<\s*(invoke|antml:invoke|function_calls|antml:function_calls|tool_use|parameter|antml:parameter|thinking|antml:thinking)\b[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, " ")
@@ -123,7 +137,7 @@ export const dropSentNote = (t: string) => t.replace(SENT_NOTE, " ").replace(/[ 
 // 🧍🎬🎥 Those icons at the start of a line are the app's own "we met up / video chat" notes, shown as small centred bubbles.
 // A reply that copies one from the history would turn into one, so a leading icon is taken off.
 const dropMarkerLead = (t: string) => t.replace(/^\s*(?:[\u{1F9CD}\u{1F3AC}\u{1F3A5}]\uFE0F?(?:\u200D[\u2640\u2642]\uFE0F?)?\s*)+/u, "");
-export const cleanReply = (t: string) => dropMarkerLead(noJargon(dropSentNote(dropWrittenCall(dropThoughts(dropMeta(stripScaffolding(cleanTags(t))))))));
+export const cleanReply = (t: string) => dropMarkerLead(noJargon(dropSentNote(dropWrittenArgs(dropWrittenCall(dropThoughts(dropMeta(stripScaffolding(cleanTags(t)))))))));
 
 /**
  * 💭 Thoughts you plant. Anything the person types in [square brackets] isn't something they said
