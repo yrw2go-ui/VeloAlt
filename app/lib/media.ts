@@ -274,7 +274,8 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
   const ref = refs[0] || null;
   // 📍 A spot they've given photos of (front of the building, the inside): its photos fill any free reference slots,
   // so the picture looks like the real place. Not for raw (exactly as written) or video.
-  const spot = kind === "image" && !ctx.raw ? await placeRefsFor(userId, desc, ctx.inPlace).catch(() => null) : null;
+  // 🏡 Not for a Picagram post: those places are the user's own (their living room, their yard), and a character posting from "her" place must not borrow them.
+  const spot = kind === "image" && !ctx.raw && !ctx.pica ? await placeRefsFor(userId, desc, ctx.inPlace).catch(() => null) : null;
   const placeRefs = spot ? spot.urls.slice(0, Math.max(0, 4 - refs.length)) : [];
   const placeLabels = spot ? spot.labels.slice(0, placeRefs.length) : [];
   const placeNote = spot && placeRefs.length
