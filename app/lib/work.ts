@@ -7,7 +7,7 @@ import { noClass, breakNote, holidayOn, worksHoliday } from "./holidays";
 export const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export type Work = { job?: string; work_attire?: string; work_days?: number[] | null; work_start?: string; work_end?: string; part_time?: boolean;
   // 🎓 Her classes, if she studies: their own days and hours, and where.
-  school?: string; class_days?: number[] | null; class_start?: string; class_end?: string };
+  works_at?: string | null; school?: string; class_days?: number[] | null; class_start?: string; class_end?: string };
 const mins = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
 export const clock12 = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`; };
 const hasHours = (w: Work) => !!(w.work_start && w.work_end);
@@ -110,6 +110,9 @@ export function workNow(w: Work, zone: string, now = Date.now(), off = false, ch
   const s = mins(w.work_start!), e = mins(w.work_end!), overnight = e <= s;
   const end = clock12(w.work_end!), start = clock12(w.work_start!);
   const working = ds.includes(today) && (overnight ? t >= s : t >= s && t < e) || (overnight && ds.includes(yesterday) && t < e);
+  // 🏠 Works for them, at their house: they're the boss, so she isn't "at work" somewhere else and she isn't
+  // unavailable — nothing pulls her away, and when she stops is up to them.
+  if (working && !school && w.works_at === "home") return { atWork: false, kind: "work", text: holidayShift + `RIGHT NOW YOU'RE WORKING AT THEIR HOUSE (your shift runs until ${end}). They are your boss, and they're right here with you: you don't have to go anywhere, you're not busy or unavailable because of work, and you never say you have to get back to work or leave for it. What you do and when you stop is up to them — say so naturally ("whatever you'd like", "just say the word", "I'm all yours, boss") — while still doing the job when it comes up.` };
   if (working) return { atWork: true, kind: school ? "class" : "work", text: holidayShift + (school
     ? `RIGHT NOW YOU'RE IN CLASS (until ${end}). Text like someone in a lecture: short replies, phone under the desk, a bit distracted — but you still answer. Mention the class when it fits, and when you're out. Any photo of you right now is on campus.`
     : `RIGHT NOW YOU'RE AT WORK (until ${end}). Text like someone at work: shorter replies, on a break or between tasks, maybe a little distracted — but you still answer. Mention you're at work when it fits, and what time you get off. Any photo of you right now is at work, in your work clothes.`) };
