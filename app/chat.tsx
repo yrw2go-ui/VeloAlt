@@ -503,6 +503,8 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   const [selected, setSelected] = useState<Set<string> | null>(null);
   // ＋ The chat's extras (🎬 scene, 🧍 together / 👁️ ICU, 📎 attach) live in one menu, so the typing box gets the room.
   const [moreOpen, setMoreOpen] = useState(false);
+  // 📞🎥 Pressing Call, or Continue in a call, asks first: a voice call or a video call.
+  const [callPick, setCallPick] = useState<null | "call" | "continue">(null);
   // ✨ A photo she sent of someone new (not a character): make her a Picagram account from it.
   // (Named: not one of your characters. Unnamed or older photos: the description shows a woman and names none of your characters.)
   // 🙋 Someone the app already knows who's on Picagram: the button opens her instead of making her.
@@ -819,6 +821,18 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
           </div>
         )}
         {(busy || !!waiting) && <div className="row" data-testid="typing">{face(28)}<div className="muted" style={{ fontSize: 14 }}>{who} is typing…</div></div>}
+        {callPick && (
+          <div role="dialog" aria-modal="true" data-testid="call-type-sheet" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 2500 }} onClick={() => setCallPick(null)}>
+            <div className="card" onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 560, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <div style={{ fontWeight: 800, fontSize: 17 }}>{callPick === "continue" ? `Continue with ${who}` : `Call ${who}`}</div>
+                <button className="ghost" onClick={() => setCallPick(null)} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
+              </div>
+              <button type="button" data-testid="call-type-voice" className="btn" onClick={() => { const k = callPick; setCallPick(null); if (k === "continue") calls?.onContinue(); else calls?.onCall(); }} style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-start", padding: "14px 16px", fontSize: 16 }}><span style={{ fontSize: 22 }}>📞</span> Voice call</button>
+              <button type="button" data-testid="call-type-video" className="ghost" disabled title="Video calls are coming soon" style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-start", padding: "14px 16px", fontSize: 16, opacity: 0.55 }}><span style={{ fontSize: 22 }}>🎥</span> Video call <span className="muted" style={{ fontSize: 12 }}>— coming soon</span></button>
+            </div>
+          </div>
+        )}
         {err && <div style={{ color: "var(--bad)", fontSize: 14 }}>⚠️ {err}</div>}
         {intro && character && (
           <div className="card" data-testid="intro-card" style={{ display: "flex", gap: 12, alignItems: "center", border: "1px solid var(--accent)", borderRadius: 14, padding: 12 }}>
@@ -881,10 +895,10 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
               <div onClick={() => setMoreOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
               <div role="menu" data-testid="chat-more-menu" className="card" style={{ position: "absolute", bottom: 52, left: 0, zIndex: 41, minWidth: 220, padding: 6, display: "flex", flexDirection: "column", gap: 2, boxShadow: "0 8px 24px rgba(0,0,0,.45)" }}>
                 {/* 📞 Calling lives here now, where the rest of what you can do lives. */}
-                {calls?.can && <button type="button" role="menuitem" data-testid="call-velo" disabled={calls.ringing} onClick={() => { setMoreOpen(false); calls.onCall(); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📞</span> {calls.ringing ? "Calling…" : `Call ${who}`}</button>}
+                {calls?.can && <button type="button" role="menuitem" data-testid="call-velo" disabled={calls.ringing} onClick={() => { setMoreOpen(false); setCallPick("call"); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📞</span> {calls.ringing ? "Calling…" : `Call ${who}`}</button>}
                 {calls?.can && <button type="button" role="menuitem" data-testid="continue-call" disabled={calls.continuing || calls.have < calls.need}
                   title={calls.have < calls.need ? `Chat a little more first (${calls.have}/${calls.need} messages)` : "Call and pick up where the chat left off"}
-                  onClick={() => { setMoreOpen(false); calls.onContinue(); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: calls.have < calls.need ? "var(--muted)" : "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📞↩</span> {calls.continuing ? "Calling…" : "Continue this chat in a call"}</button>}
+                  onClick={() => { setMoreOpen(false); setCallPick("continue"); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: calls.have < calls.need ? "var(--muted)" : "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📞↩</span> {calls.continuing ? "Calling…" : "Continue this chat in a call"}</button>}
                 {cid && !scene && <button type="button" role="menuitem" data-testid="scene-open" onClick={() => { setMoreOpen(false); setSceneSheet(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>🎥</span> Start a video chat</button>}
                 {cid && !scene && !inPerson && !character?.live_in && <button type="button" role="menuitem" data-testid="inperson-open" onClick={() => { setMoreOpen(false); setTogetherSheet({ place: "", busy: false }); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>🧍</span> Together in person</button>}
                 {cid && !scene && (inPerson || onClock) && <button type="button" role="menuitem" data-testid="icu-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>👁️</span> ICU — see {who} right now</button>}
