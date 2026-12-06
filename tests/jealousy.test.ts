@@ -11,7 +11,10 @@ ok(jealousyNote({ id: jealous, romantic: true }, 39).includes("jealous"), "under
 ok(jealousyNote({ id: jealous, romantic: true }, 40) === "", "40 or more: none");
 ok(jealousyNote({ id: jealous, romantic: true }, null) === "", "no trust reading: none");
 ok(jealousyNote({ id: calm, romantic: true }, 10) === "", "not a jealous type: none, however low");
-ok(jealousyNote({ id: jealous, romantic: false }, 10) === "", "not a romantic one: none");
+ok(jealousyNote({ id: jealous, romantic: false }, 10) === "", "not a romantic woman: none");
+const man = jealousyNote({ id: jealous, voice_kind: "male" }, 10);
+ok(/LITTLE jealous of the attention women give/.test(man) && !/other women|less pretty|bashing/.test(man), "a man: only a little jealous of the attention women give them");
+ok(jealousyNote({ id: calm, voice_kind: "male" }, 10) === "" && jealousyNote({ id: jealous, voice_kind: "male" }, 60) === "", "…and only when it applies (jealous type, trust under 40)");
 ok(/ever stops the relationship/.test(jealousyNote({ id: jealous, romantic: true }, 10)), "…and it never ends anything");
 ok(jealousyNote({ id: jealous, romantic: true }, 10) === jealousyNote({ id: jealous, romantic: true }, 10), "she's the same every time");
 const share = (f: (i: string) => boolean) => ids.filter(f).length / ids.length;
