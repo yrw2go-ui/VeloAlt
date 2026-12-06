@@ -618,6 +618,7 @@ export function CharacterEditor({ initial, draft, portraits, brains = [], brainM
           </label>
           <WorkWeek male={male} attire={attire} setAttire={setAttire} days={workDays} setDays={setWorkDays} start={workStart} setStart={setWorkStart} end={workEnd} setEnd={setWorkEnd} part={partTime} setPart={setPartTime} worksAt={worksAt} setWorksAt={setWorksAt} />
           <ClassWeek male={male} school={school} setSchool={setSchool} days={classDays} setDays={setClassDays} start={classStart} setStart={setClassStart} end={classEnd} setEnd={setClassEnd} />
+          {c && <ActivitiesSection characterId={c.id} />}
           <label style={{ fontSize: 13, fontWeight: 700 }}>Preferred casual wear
             <textarea value={wear} onChange={e => setWear(e.target.value)} maxLength={400} rows={2} placeholder="e.g. Oversized hoodies, high-waisted jeans, white sneakers, gold hoops" aria-label="Preferred casual wear" style={{ marginTop: 4, resize: "vertical" }} />
           </label>
@@ -1181,6 +1182,81 @@ function ClassWeek({ male = false, school, setSchool, days, setDays, start, setS
         </label>
       </div>
       <span className="muted" style={{ fontSize: 12 }}>{male ? "He" : "She"} knows when {male ? "he" : "she"}&apos;s in class (phone under the desk) and when {male ? "he" : "she"}&apos;s out, talks about assignments and tests, and {male ? "his" : "her"} chip gets an orange ring while {male ? "he" : "she"}&apos;s there. Times are in {male ? "his" : "her"} time zone.</span>
+    </div>
+  );
+}
+
+/** 🏐 Practices and events: each has a start and an end, and is sporadic (now and then) or recurring on set days each week. */
+type Activity = { kind: "practice" | "event"; name: string; start: string; end: string; recurring: boolean; days: number[] };
+function ActivitiesSection({ characterId }: { characterId: string }) {
+  const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const [items, setItems] = useState<Activity[] | null>(null);
+  const saved = useRef("[]");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let live = true;
+    api<{ items: Activity[] }>("/api/characters", { action: "activities", id: characterId })
+      .then(r => { if (!live) return; saved.current = JSON.stringify(r.items); setItems(r.items); })
+      .catch(() => { if (live) setItems([]); });
+    return () => { live = false; };
+  }, [characterId]);
+  const dirty = items !== null && JSON.stringify(items) !== saved.current;
+  const set = (i: number, patch: Partial<Activity>) => setItems(list => (list || []).map((a, j) => (j === i ? { ...a, ...patch } : a)));
+  const save = async () => {
+    if (!items || busy || !dirty) return;
+    setBusy(true); setErr("");
+    try {
+      const r = await api<{ items: Activity[] }>("/api/characters", { action: "activities.save", id: characterId, items });
+      saved.current = JSON.stringify(r.items); setItems(r.items);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't save."); }
+    finally { setBusy(false); }
+  };
+  const remove = async (i: number) => {
+    if (!(await confirmAsk(`Remove "${items?.[i]?.name || "this"}"? Are you sure?`, { yes: "Remove" }))) return;
+    setItems(list => (list || []).filter((_, j) => j !== i));
+  };
+  return (
+    <div data-testid="activities" style={{ display: "grid", gap: 8 }}>
+      <div style={{ fontSize: 13, fontWeight: 700 }}>🏐 Practices &amp; events</div>
+      {items === null && <span className="muted" style={{ fontSize: 12 }}>Loading…</span>}
+      {(items || []).map((a, i) => (
+        <div key={i} data-testid={`activity-${i}`} style={{ display: "grid", gap: 6, padding: 8, borderRadius: 10, border: "1px solid var(--border)" }}>
+          <div className="row" style={{ gap: 6 }}>
+            <select value={a.kind} onChange={e => set(i, { kind: e.target.value === "event" ? "event" : "practice" })} aria-label="Practice or event" style={{ width: "auto" }}>
+              <option value="practice">Practice</option><option value="event">Event</option>
+            </select>
+            <input value={a.name} onChange={e => set(i, { name: e.target.value })} maxLength={80} placeholder="e.g. Volleyball practice, choir, game night" aria-label="Name" style={{ flex: 1, minWidth: 0 }} />
+            <button type="button" className="ghost" onClick={() => remove(i)} aria-label="Remove" style={{ padding: "4px 10px" }}>✕</button>
+          </div>
+          <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+            <label style={{ fontSize: 12, fontWeight: 700, flex: "1 1 100px" }}>Starts
+              <input type="time" value={a.start} onChange={e => set(i, { start: e.target.value })} aria-label="Starts" style={{ marginTop: 2 }} />
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 700, flex: "1 1 100px" }}>Ends
+              <input type="time" value={a.end} onChange={e => set(i, { end: e.target.value })} aria-label="Ends" style={{ marginTop: 2 }} />
+            </label>
+          </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+            <input type="checkbox" checked={!a.recurring} onChange={e => set(i, { recurring: !e.target.checked, days: e.target.checked ? [] : a.days })} aria-label="Sporadic" /> Sporadic — now and then, no fixed day
+          </label>
+          {a.recurring && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} aria-label="Recurring days">
+              {DAY.map((d, k) => (
+                <label key={d} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 13, padding: "4px 8px", borderRadius: 999, border: `1px solid ${a.days.includes(k) ? "var(--accent)" : "var(--border)"}`, background: a.days.includes(k) ? "rgba(124,140,255,0.15)" : "transparent" }}>
+                  <input type="checkbox" checked={a.days.includes(k)} onChange={e => set(i, { days: e.target.checked ? [...a.days, k].sort() : a.days.filter(x => x !== k) })} aria-label={`Every ${d}`} />{d}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+      <div className="row" style={{ gap: 8 }}>
+        <button type="button" className="ghost" onClick={() => setItems(list => [...(list || []), { kind: "practice", name: "", start: "", end: "", recurring: true, days: [] }])} data-testid="activity-add" style={{ padding: "6px 12px" }}>＋ Add practice or event</button>
+        <button type="button" className="btn" onClick={save} disabled={!dirty || busy} data-testid="activities-save" style={{ padding: "6px 12px" }}>{busy ? "Saving…" : "Save"}</button>
+      </div>
+      {err && <span style={{ color: "var(--bad)", fontSize: 12 }}>⚠️ {err}</span>}
+      <span className="muted" style={{ fontSize: 12 }}>They know when they&apos;re at one, what&apos;s coming up today, and bring them up naturally. Saved with this button, apart from the rest of the card. Times are in their own time zone.</span>
     </div>
   );
 }

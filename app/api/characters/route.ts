@@ -24,6 +24,7 @@ import { localNote } from "../../lib/local";
 import { cleanPartner } from "../../lib/attached";
 const homeSaid = async (me: string) => { const h = await homeOf(me); return h ? homeText(h) : ""; };
 import { picaRenamed } from "../../lib/picagram";
+import { listActivities, saveActivities } from "../../lib/activities";
 import { homeOf, homeText, livesNote } from "../../lib/where";
 import { workNow, inClass } from "../../lib/work";
 
@@ -37,6 +38,7 @@ import { workNow, inClass } from "../../lib/work";
 //   delete { id }            (admin; everyone's chats and memories with it go too)
 //   portrait.start { id }    (admin) starts an Atlas Cloud portrait from the appearance
 //   portrait.check { id }    (admin) → { status: working | done | failed, character }
+//   activities { id } → { items }; activities.save { id, items } → { items }   (admin) 🏐 practices and events
 //   links { id } → { links, knownBy }; link.set { id, otherId, kind, story? }; link.remove { id, otherId }   (admin) 👭 friends & family — one way: id knows otherId
 //   link.draft { id, otherId, kind } → { story }   (admin) a written "how they know each other" to edit before linking
 //   link.suggest { id, text } → { suggest }  (admin; others get []) someone they mentioned to her who knows her, but she doesn't know back
@@ -259,6 +261,16 @@ export async function POST(req: NextRequest) {
         const want = (Array.isArray(b.ids) ? b.ids.map(String) : []).filter((x: string) => !mine.some(m => m.id === x));
         const extra = want.length ? (await mediaByIds(me, want)).filter(x => x.kind === "image") : [];
         return NextResponse.json({ items: [...extra, ...mine] });
+      }
+
+      // 🏐 Practices and events: the whole list for a card, and saving the whole list back.
+      case "activities": {
+        if (!(await getCharacter(id))) return bad("That character wasn't found.");
+        return NextResponse.json({ items: await listActivities(id).catch(() => []) });
+      }
+      case "activities.save": {
+        if (!(await getCharacter(id))) return bad("That character wasn't found.");
+        return NextResponse.json({ items: await saveActivities(id, b.items) });
       }
 
       // 👭 Friends & family between characters.
