@@ -52,6 +52,11 @@ const Hinting = ({ c }: { c: Character }) =>
   c.hinting ? <span data-testid="hint-dot" title={`${c.name} has hinted at something — have a look in 🎁 Gifts`} aria-label="has hinted at something"
     style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444", display: "inline-block", flexShrink: 0 }} /> : null;
 
+/** 🩷 A neighbor (the box is ticked on her card): a small pink dot just before her name. */
+const NeighborDot = ({ c }: { c: Character }) =>
+  c.neighbor ? <span data-testid="neighbor-dot" title={`${c.name} is a neighbor`} aria-label="neighbor"
+    style={{ width: 8, height: 8, borderRadius: "50%", background: "#ec4899", display: "inline-block", flexShrink: 0, marginRight: 5 }} /> : null;
+
 /** ⭐ At your place right now — round at yours, or living with you and in. */
 /** 😏 She should be in class or at work, and she's skipped it — for you. */
 /** 👀 Where she is, at a glance: on a call, with you, at yours, at work, in class, or home. */
@@ -180,7 +185,7 @@ export function CharacterStrip({ characters, active, admin, openTick = 0, onPick
                   onClick={() => pick(() => (active !== c.id ? onPick(c.id) : admin ? onEdit(c) : undefined))}>
                   <span style={{ ...chip(false, c.busy, c.home, c.together), padding: 0, border: "none", background: "none" }}><CharacterFace c={c} size={26} /></span>
                   <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    <Cake c={c} /><Hinting c={c} />{c.name}<Where c={c} /><Ditched c={c} /><Attached c={c} /><Standing c={c} />
+                    <NeighborDot c={c} /><Cake c={c} /><Hinting c={c} />{c.name}<Where c={c} /><Ditched c={c} /><Attached c={c} /><Standing c={c} />
                   </span>
                   <Badge n={active === c.id ? 0 : unread[c.id]} />
                 </button>
