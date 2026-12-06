@@ -66,6 +66,7 @@ import { oaChat, toOaTools, ProviderError, type OaMessage } from "./openai";
 import { PLAN_TOOL, runPlanTool, plansNote } from "./plans";
 import { PROMISE_TOOL, runPromiseTool, promisesNote } from "./promises";
 import { activitiesNote } from "./activities";
+import { jealousyNote } from "./jealousy";
 import { weeklyDate, weeklyDateNote, DATES_BELOW } from "./weeklyDates";
 import { chatLogNote } from "./chatlog";
 import { tickPics, resetPics, PHOTO_MOMENT } from "./momentPics";
@@ -351,6 +352,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
         group && ch ? groupNote(ch.name, name, group.others, mode === "memo", group.scene || null, !!ch.romantic && !!u?.adult_confirmed_at, !!group.banter, !!ch.poly_ok, sapphicWith(ch, friends, !!u?.adult_confirmed_at).filter(n => group.others.includes(n)), group.inPerson ?? null, group.catchUp || "") + (group.private ? `\n🔒 PRIVATE: ${name || "they"} just texted YOU privately (an @message) — the others can't see it or your answer. Answer only ${name || "them"}, privately, like a quick discreet text back (even if you're all in the same room). Don't announce it or say it out loud to the others.` : "") : "",
         arc && (mode === "remember" || mode === "memo") ? FEELINGS_REMEMBER : "",
         trust !== null && mode !== "remember" && mode !== "memo" ? trustNote(trust, arc) : "",
+        ch && !occasion && !errand && mode !== "remember" && mode !== "memo" ? jealousyNote(ch, trust) : "",
         happy !== null && mode !== "remember" && mode !== "memo" ? happyNote(happy, arc) : "",
         love !== null && mode !== "remember" && mode !== "memo" ? loveNote(love) : "",
         sore && mode !== "remember" && mode !== "memo" ? soreNote(sore, name) : "",
