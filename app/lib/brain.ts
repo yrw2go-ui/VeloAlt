@@ -54,7 +54,7 @@ import { wealthNote, hintsNow } from "./money";
 import { boostNote } from "./gifts";
 import { timeOfDay } from "./localTime";
 import { attachedNote, lesbianNote, maybeStartDating, maybeEndIt, endedNote, wonOver, cameAround, WON_OVER, type Her } from "./attached";
-import { characterPrompt, feelingsFor, saveFeelings, trustFor, saveTrust, trustNote, happyFor, saveHappy, happyNote, loveFor, saveLove, loveNote, activeScene, sceneNote, noteMentions, noteAccountMentions, acquaintancesNote, knownAccountsNote, referenceUrls, pictureOf, type Character, lastEnded } from "./characters";
+import { listCharacters, characterPrompt, feelingsFor, saveFeelings, trustFor, saveTrust, trustNote, happyFor, saveHappy, happyNote, loveFor, saveLove, loveNote, activeScene, sceneNote, noteMentions, noteAccountMentions, acquaintancesNote, knownAccountsNote, referenceUrls, pictureOf, type Character, lastEnded } from "./characters";
 import { talkWords } from "./words";
 import { askNote, askThisTime } from "./asking";
 import { aboutThem } from "./bio";
@@ -65,6 +65,8 @@ import { brainOrder } from "./pickBrain";
 import { oaChat, toOaTools, ProviderError, type OaMessage } from "./openai";
 import { PLAN_TOOL, runPlanTool, plansNote } from "./plans";
 import { PROMISE_TOOL, runPromiseTool, promisesNote } from "./promises";
+import { activitiesNote } from "./activities";
+import { weeklyDate, weeklyDateNote, DATES_BELOW } from "./weeklyDates";
 import { chatLogNote } from "./chatlog";
 import { tickPics, resetPics, PHOTO_MOMENT } from "./momentPics";
 import { tickIntro, introNote } from "./intros";
@@ -299,6 +301,8 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
         errand || occasion ? "" : "The evening runs late: people here are up and talking until around 1am, so don't start winding the conversation down, saying goodnight or telling them to get some sleep just because it's gone eleven — only once it's properly the small hours, and even then only if it fits.",
         chClock,
         ch && !occasion ? workNow(ch, chZone || today.tz, Date.now(), skived, ch.id).text : "",
+        ch && !occasion && !errand ? await activitiesNote(ch.id, chZone || today.tz).catch(() => "") : "",
+        ch && !occasion && !errand && ch.sees_others && happy !== null && happy < DATES_BELOW ? weeklyDateNote(weeklyDate(ch, happy, (await listCharacters(caller.userId).catch(() => [])).filter(x => x.id !== ch.id).map(x => x.name), chZone || today.tz), name || "they", chZone || today.tz) : "",
         errand || occasion ? "" : calendarNote(today.date, !!proTools && !ch),
         ch?.birthday ? ownBirthdayNote(ch.birthday, chZone ? localNow(chZone).date : today.date) : "",
         about,
