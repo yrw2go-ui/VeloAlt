@@ -799,7 +799,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
           </form>
         </div>
       )}
-      {mySheet && <MyPhotoSheet title={`Send ${who} a photo of you`}
+      {mySheet && <MyPhotoSheet withPlace title={`Send ${who} a photo of you`}
         draft={a => data<{ description: string }>("me.photo.draft", { ...thread, about: a }).then(r => r.description)}
         onMake={sendMyPhoto} onClose={() => setMySheet(false)} />}
       {ask && <AskSheet place={placePick} onPlace={setPlacePick} who={who} ask={ask} busy={asking} onChange={d => setAsk(a => (a ? { ...a, description: d } : a))} onSend={sendAsk}

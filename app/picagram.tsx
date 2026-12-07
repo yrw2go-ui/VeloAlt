@@ -11,6 +11,7 @@ import { EditSheet } from "./edit";
 import { MentionPicker, putName } from "./mention";
 import { StarButton, tapStar } from "./star";
 import { MyPhotoSheet } from "./myphoto";
+import { PlacePhotoPick } from "./placepick";
 import { claimsMedia } from "./lib/mediaWords";
 import { RedoSheet } from "./redo";
 import { TraitSliders } from "./characters";
@@ -336,6 +337,7 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   // 🖼️ A picture that's already made: from the gallery, or uploaded from the phone.
+  const [place, setPlace] = useState(""); // 📍 an exact location photo as a reference
   const [pic, setPic] = useState<{ mediaId: string; url: string } | null>(null);
   const [gal, setGal] = useState(false);
   const [upBusy, setUpBusy] = useState(false);
@@ -349,7 +351,7 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
   };
   const post = async () => {
     setBusy(true); setErr("");
-    try { await api("/api/pica", { action: "post", caption: hideSecrets(caption).text, photo: pic ? "" : hideSecrets(photo).text, mediaId: pic?.mediaId || "", useMyPhotos: mine, drafted, withId: who }); onPosted(); }
+    try { await api("/api/pica", { action: "post", caption: hideSecrets(caption).text, photo: pic ? "" : hideSecrets(photo).text, mediaId: pic?.mediaId || "", ...(place && !pic ? { placePhotoId: place } : {}), useMyPhotos: mine, drafted, withId: who }); onPosted(); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't post."); setBusy(false); }
   };
   return (
@@ -379,6 +381,7 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
         </div>}
         {sheet && <MyPhotoSheet title="Photo of me" draft={a => api<{ description: string }>("/api/pica", { action: "me.draft", about: a, context: caption ? `a Picagram post with the caption: ${caption}` : "a Picagram post" }).then(r => r.description)}
           onMake={async d => { setPhoto(d); setDrafted(true); setSheet(false); }} onClose={() => setSheet(false)} />}
+        {photo.trim() && !pic && <PlacePhotoPick value={place} onChange={setPlace} />}
         {photo.trim() && (
           <label className="row" style={{ gap: 10, fontSize: 13 }}>
             <input type="checkbox" checked={mine} onChange={e => setMine(e.target.checked)} data-testid="pica-mine" style={{ width: 20, height: 20, flexShrink: 0 }} />
@@ -1200,7 +1203,7 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
       )}
       {pick && <PickFromGallery onClose={() => setPick(false)} onPick={m => { setPick(false); sendMine(m); }} />}
       {mySheet && <MyPhotoSheet title={`Send ${acc?.name || "her"} a photo of you`} draft={a => api<{ description: string }>("/api/pica", { action: "dm.me.draft", id, about: a }).then(r => r.description)}
-        onMake={async d => { const r = await api<{ added: DmMsg[] }>("/api/pica", { action: "dm.me.photo", id, description: d }); setMsgs(m => [...(m || []), ...r.added]); setMySheet(false); }} onClose={() => setMySheet(false)} />}
+        withPlace onMake={async (d, pl) => { const r = await api<{ added: DmMsg[] }>("/api/pica", { action: "dm.me.photo", id, description: d, ...(pl ? { placePhotoId: pl } : {}) }); setMsgs(m => [...(m || []), ...r.added]); setMySheet(false); }} onClose={() => setMySheet(false)} />}
       {pendingPic && <div style={{ padding: "0 12px 6px" }}><button className="ghost" onClick={sendPic} data-testid="dm-send-pic" style={{ padding: "6px 12px", fontSize: 13, borderColor: "#ec4899" }}>📸 {acc?.name || "She"} didn&apos;t send it — send the pic</button></div>}
       {selected && (
         <div data-testid="dm-select-bar" className="row" style={{ padding: "10px 12px", borderTop: "1px solid var(--border)", gap: 8 }}>
