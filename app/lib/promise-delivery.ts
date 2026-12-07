@@ -5,7 +5,7 @@ import { askVelo } from "./brain";
 import { getCharacter } from "./characters";
 import { sendPush } from "./push";
 
-/** ⏰ Sends every promised text whose time has come (run every minute). */
+/** ⏰ Sends every promised text whose time has come (run every 15 minutes). */
 export async function deliverPromises(): Promise<number> {
   const due = await sql()`update chat_promises set status = 'sending' where id in (
       select id from chat_promises where status = 'pending' and due_at <= now()

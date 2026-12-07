@@ -5,7 +5,8 @@ import { sql } from "../../../lib/db";
 import { ensurePicaDays } from "../../../lib/picagram";
 import { sweepIntros } from "../../../lib/intros";
 
-// ⏰ Run every minute by Vercel's scheduler (see vercel.json): sends the texts characters promised,
+// ⏰ Run every 15 minutes by Vercel's scheduler (see vercel.json) — often enough for promised
+// texts, and rare enough that the database can sleep in between: sends the texts characters promised,
 // and 📵 re-sends photos that wouldn't go through earlier ("my phone's acting up").
 // Same access rule as the check-ins cron.
 export const maxDuration = 60;
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
     await Promise.all(due.map(m => checkMedia(String(m.user_id), String(m.id)).catch(() => null)));
     // 👋 Headshots for introductions that are still waiting on one.
     const intros = await sweepIntros().catch(e => { console.error("cron intros", e instanceof Error ? e.message : e); return 0; });
-    // 📸 Picagram keeps going even when nobody looks: one person's day of posts per minute, at most.
+    // 📸 Picagram keeps going even when nobody looks: one person's day of posts per run (every 15 minutes), at most.
     let pica = 0;
     // (Paused for anyone who hasn't looked at Picagram in 4 days.)
     const active = await sql()`select u.id from users u where not u.paused and u.pica_looked_at > now() - interval '4 days'
