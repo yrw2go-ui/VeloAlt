@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
         const [u2] = await sql()`select adult_confirmed_at from users where id = ${c.userId}`;
         const who = Array.isArray(b.ids) ? b.ids.map(String) : [];
         const withMe = b.withMe === true;
-        if (action === "photo.draft") return NextResponse.json({ description: await draftGroupPhoto(c.userId, g, who, withMe, String(b.about || ""), !!u2?.adult_confirmed_at, name, writerBrain(b.writer)) });
+        if (action === "photo.draft") return NextResponse.json({ description: await draftGroupPhoto(c.userId, g, who, withMe, String(b.about || ""), !!u2?.adult_confirmed_at, name, writerBrain(b.writer), b.studio === true) });
         if (!mediaReady()) return bad("Photos aren't set up yet.");
         return NextResponse.json({ added: await groupPhoto(c.userId, g, who, withMe, !!u2?.adult_confirmed_at, String(b.description || ""), name, String(b.from || ""), b.studio && typeof b.studio === "object" ? keepFrom(b.studio) : undefined, /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "") });
       }

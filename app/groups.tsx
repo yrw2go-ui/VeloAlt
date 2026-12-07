@@ -620,7 +620,7 @@ function GroupPhotoSheet({ studio, group, members, name, brains, onClose, onMade
   });
   const write = async () => {
     setLoading(true); setErr("");
-    try { setDesc((await api<{ description: string }>("/api/groups", { action: "photo.draft", id: group.id, ids, withMe, about, name, writer })).description); }
+    try { setDesc((await api<{ description: string }>("/api/groups", { action: "photo.draft", id: group.id, ids, withMe, about, name, writer, studio: !!studio })).description); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't write one."); }
     setLoading(false);
   };
