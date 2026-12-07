@@ -253,3 +253,13 @@ export async function setPhotoLabel(userId: string, fileId: string, label: strin
   await sql()`update users set place_labels = ${JSON.stringify(all)}::jsonb, updated_at = now() where id = ${userId}`;
   return true;
 }
+
+/** 📍 One exact photo of a place the person picked by hand (any popup): its picture, its label and the place's name. */
+export async function chosenPlacePhoto(userId: string, photoId: string): Promise<{ url: string; label: string; place: string } | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(photoId)) return null;
+  for (const p of await placesWithPhotos(userId)) {
+    const ph = p.photos.find(x => x.id === photoId);
+    if (ph) return { url: ph.url, label: ph.label, place: p.name };
+  }
+  return null;
+}

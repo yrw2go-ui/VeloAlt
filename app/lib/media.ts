@@ -8,7 +8,7 @@
 // and explicit only when that character's switch is on. References are a fictional
 // character's portrait or Velo's own preset faces — never a photo someone uploaded,
 // and never the person they're talking with.
-import { placeRefsFor } from "./placePhotos";
+import { placeRefsFor, chosenPlacePhoto } from "./placePhotos";
 import type Anthropic from "@anthropic-ai/sdk";
 // Supabase Storage (replaces Vercel Blob)
 import sharp from "sharp";
@@ -217,7 +217,7 @@ export function cut(s: string, n: number): string {
 }
 
 /** Starts a photo or video (from the send_media tool) — or, with `offer`, only offers it: nothing is made until they accept. */
-export async function startMedia(userId: string, input: unknown, ctx: { inPlace?: string; characterId: string | null; who: string; appearance: string; refs: string[]; romantic: boolean; explicitOk?: boolean; mood?: string; offer?: boolean; other?: { name: string; refs: string[]; appearance: string } | null; peek?: boolean; people?: { name: string; refs: string[]; appearance: string }[]; raw?: boolean; pica?: boolean; mine?: boolean }): Promise<Media> {
+export async function startMedia(userId: string, input: unknown, ctx: { inPlace?: string; characterId: string | null; who: string; appearance: string; refs: string[]; romantic: boolean; explicitOk?: boolean; mood?: string; offer?: boolean; other?: { name: string; refs: string[]; appearance: string } | null; peek?: boolean; people?: { name: string; refs: string[]; appearance: string }[]; raw?: boolean; pica?: boolean; mine?: boolean; placePhotoId?: string }): Promise<Media> {
   const a = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const kind = a.kind === "video" ? "video" : "image";
   // ✏️ raw (their own peek edits): their words go to Atlas exactly as written — no rewording, no extra instructions, no word filter here (Atlas still checks it).
@@ -265,20 +265,26 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
         and m.kind = 'image' and m.status = 'done' and not m.peek and not m.pica and m.created_at > now() - interval '14 hours' order by m.created_at desc limit 1`
     : [];
   // 👥 Several characters in one picture (a group peek): up to 4 reference images, shared between them.
+  // 📍 A location photo picked by hand: exactly that one is a reference, so the people share the other three.
+  const picked = kind === "image" && ctx.placePhotoId ? await chosenPlacePhoto(userId, ctx.placePhotoId).catch(() => null) : null;
+  const cap = picked ? 3 : 4;
   const people = ctx.people?.length ? [{ name: ctx.who, refs: ctx.refs, appearance: ctx.appearance }, ...ctx.people] : null;
-  const per = people ? people.map((p, i) => p.refs.slice(0, Math.max(1, Math.floor(4 / people.length) + (i < 4 % people.length ? 1 : 0)))) : [];
-  const groupRefs = people ? per.flat().slice(0, 4) : [];
-  const oRefs = o && !people ? o.refs.slice(0, withMe ? 2 : 4) : [];
-  const meRefs = withMe && !people ? ctx.refs.slice(0, o ? 2 : prev ? 3 : 4) : [];
-  const refs = people ? groupRefs : [...(prev ? [String(prev.url)] : []), ...oRefs, ...meRefs];
+  const per = people ? people.map((p, i) => p.refs.slice(0, Math.max(1, Math.floor(cap / people.length) + (i < cap % people.length ? 1 : 0)))) : [];
+  const groupRefs = people ? per.flat().slice(0, cap) : [];
+  const oRefs = o && !people ? o.refs.slice(0, Math.min(cap, withMe ? 2 : 4)) : [];
+  const meRefs = withMe && !people ? ctx.refs.slice(0, Math.min(cap, o ? 2 : prev ? 3 : 4)) : [];
+  const refs = people ? groupRefs : [...(prev ? [String(prev.url)] : []), ...oRefs, ...meRefs].slice(0, cap);
   const ref = refs[0] || null;
   // 📍 A spot they've given photos of (front of the building, the inside): its photos fill any free reference slots,
   // so the picture looks like the real place. Not for raw (exactly as written) or video.
   // 🏡 Not for a Picagram post: those places are the user's own (their living room, their yard), and a character posting from "her" place must not borrow them.
-  const spot = kind === "image" && !ctx.raw && !ctx.pica ? await placeRefsFor(userId, desc, ctx.inPlace).catch(() => null) : null;
+  const spot = picked ? { place: { name: picked.place }, urls: [picked.url], labels: [picked.label] }
+    : kind === "image" && !ctx.raw && !ctx.pica ? await placeRefsFor(userId, desc, ctx.inPlace).catch(() => null) : null;
   const placeRefs = spot ? spot.urls.slice(0, Math.max(0, 4 - refs.length)) : [];
   const placeLabels = spot ? spot.labels.slice(0, placeRefs.length) : [];
-  const placeNote = spot && placeRefs.length
+  const placeNote = picked && placeRefs.length
+    ? `Reference image ${refs.length + 1} shows the exact location (${picked.place}${picked.label ? `, ${picked.label}` : ""}): the setting must look exactly like it. `
+    : spot && placeRefs.length
     ? (placeLabels.some(Boolean)
       ? `${spot.place.name}: ${placeRefs.map((_, i) => `reference image ${refs.length + i + 1}${placeLabels[i] ? ` is the ${placeLabels[i]}` : " shows it too"}`).join(", ")}; keep the setting looking like them. `
       : `Reference image${placeRefs.length > 1 ? `s ${refs.length + 1}–${refs.length + placeRefs.length} show` : ` ${refs.length + 1} shows`} ${spot.place.name}; keep the setting looking like it. `)
@@ -307,7 +313,7 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
   const outfit = refs.length && !prev ? `${fill(w.outfit, {})} ` : "";
   // ✍️ Raw means raw: the words go to the picture service exactly as written, with nothing put in
   // front of them — the same for a picture of the two of you as for a peek.
-  const prompt = ctx.raw ? desc : `${subject}${placeNote}${desc}. ${outfit}${framing}${withMe && !o && !people && ctx.mood ? `${ctx.mood} ` : ""}${style}, ${kind === "image" ? w.tail_image : w.tail_video}.`.slice(0, 1500);
+  const prompt = ctx.raw ? (picked ? `${desc} ${placeNote}`.trim() : desc) : `${subject}${placeNote}${desc}. ${outfit}${framing}${withMe && !o && !people && ctx.mood ? `${ctx.mood} ` : ""}${style}, ${kind === "image" ? w.tail_image : w.tail_video}.`.slice(0, 1500);
   // 🖼️ The Seedream they picked in Settings (or one they added there); videos keep their own picker.
   const model = kind === "image"
     ? imageModelFor(u?.image_model, u?.image_models, !!ref || placeRefs.length > 0).model

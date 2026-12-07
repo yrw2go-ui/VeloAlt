@@ -2,14 +2,16 @@
 // 📸 A photo of you to send her — in a text or in a DM, the same sheet in both.
 import { useState } from "react";
 import { useBack } from "./lib/back";
+import { PlacePhotoPick } from "./placepick";
 
 /** Say what you want a photo of: have it written for you, or write it yourself. */
-export function MyPhotoSheet({ title, draft, onMake, onClose }: { title: string; draft: (about: string) => Promise<string>; onMake: (d: string) => Promise<void>; onClose: () => void }) {
+export function MyPhotoSheet({ title, draft, onMake, onClose }: { title: string; draft: (about: string) => Promise<string>; onMake: (d: string, placePhotoId?: string) => Promise<void>; onClose: () => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [about, setAbout] = useState("");
   const [desc, setDesc] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [place, setPlace] = useState("");
   const write = async () => {
     setBusy(true); setErr("");
     try { setDesc(await draft(about)); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't write it."); }
@@ -17,7 +19,7 @@ export function MyPhotoSheet({ title, draft, onMake, onClose }: { title: string;
   };
   const make = async () => {
     setBusy(true); setErr("");
-    try { await onMake(desc); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't make it."); setBusy(false); }
+    try { await onMake(desc, place); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't make it."); setBusy(false); }
   };
   return (
     <div role="dialog" aria-modal="true" data-testid="my-photo-sheet" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 2700 }} onClick={onClose}>
@@ -35,6 +37,7 @@ export function MyPhotoSheet({ title, draft, onMake, onClose }: { title: string;
             type the photo you want here — it was only ever shown after the AI had written one,
             so writing your own from scratch wasn't possible. */}
         <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={4} maxLength={1500} aria-label="Photo description" placeholder="…or write the photo yourself: what's in it, where, what you're wearing" data-testid="my-photo-desc" style={{ resize: "vertical" }} />
+        <PlacePhotoPick value={place} onChange={setPlace} />
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
         <button className="btn" onClick={make} disabled={busy || desc.trim().length < 5} data-testid="my-photo-go">{busy ? "Making it…" : "📸 Make this photo"}</button>
       </div>
