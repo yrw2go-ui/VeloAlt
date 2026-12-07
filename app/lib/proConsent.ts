@@ -5,7 +5,7 @@ import { sql } from "./db";
 import { scrub } from "./secrets";
 import { writeText } from "./llm";
 import { brainForCharacter } from "./whichBrain";
-import { getCharacterFor } from "./characters";
+import { getCharacterFor, trustFor, saveTrust, happyFor, saveHappy } from "./characters";
 import { cleanTraits } from "./traits";
 import { BizError, MAX_FEE } from "./shootBiz";
 
@@ -47,4 +47,27 @@ Answer with exactly one line starting with YES: or NO:, then what you'd text bac
     out.push({ id: c.id, name: c.name, ok, line });
   }
   return out;
+}
+
+/** 💔 You posted it after she said no. She reacts in her own voice, and how much it hurts depends on who she is and what the picture is:
+ *  trust and happiness drop (a step at a time, never to nothing), and she remembers it in her chat. */
+export async function postedAnyway(userId: string, id: string, a: { description: string; studio: string; personName: string; theirLine: string }): Promise<{ id: string; name: string; line: string; hurt: number }> {
+  const c = await getCharacterFor(userId, id).catch(() => null);
+  if (!c) return { id, name: "", line: "", hurt: 0 };
+  const t = cleanTraits(c.traits);
+  const raw = await writeText(await brainForCharacter(c.id), `You are ${c.name}. ${c.personality || ""}
+${a.personName || "They"} asked to post a photo of you on a public photo app as professional work for ${a.studio}. You said no${a.theirLine ? `: "${a.theirLine}"` : ""}. They posted it anyway.${a.description ? ` What the photo is: "${a.description}".` : ""}
+Decide how much this really hurts you, from 0 (you honestly don't mind) to 10 (it's a real betrayal), from who you are and what that photo is — some people shrug, some are crushed. Your sliders (0-10): love ${t.love}, trust ${t.trust}, coldness ${t.coldness}, moody ${t.moody}, sarcasm ${t.sarcasm}.
+Answer with one line: a number 0-10, a colon, then what you'd text them, in your own voice (under 180 characters).`,
+    "Your reaction.", 100, { ms: 15_000 }).catch(() => "");
+  const m = raw.replace(/\s+/g, " ").trim().match(/^\W*(\d{1,2})\W*[:\-–]?\s*(.*)$/);
+  const hurt = m ? Math.max(0, Math.min(10, Number(m[1]))) : 6;
+  const line = scrub((m ? m[2] : "").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || "You posted it after I said no. That really bothers me.";
+  const tr = await trustFor(userId, c);
+  if (tr != null) await saveTrust(userId, c.id, tr - hurt * 1.5, tr);
+  const hp = await happyFor(userId, c);
+  await saveHappy(userId, c.id, hp - hurt * 1.5, hp);
+  await say(userId, c.id, "user", `📸 I posted the photo on Pica anyway, even though you said no.`);
+  await say(userId, c.id, "assistant", line);
+  return { id: c.id, name: c.name, line, hurt };
 }
