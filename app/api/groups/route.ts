@@ -153,14 +153,14 @@ export async function POST(req: NextRequest) {
         if (pic && !pic.shoot && pic.characterId && !overrode.includes(pic.characterId) && !ids(b.agreedIds).includes(pic.characterId)) {
           const [u] = await sql()`select name from users where id = ${c.userId}`;
           const others = (await Promise.all(g.member_ids.filter(x => x !== pic.characterId).map(x => getCharacterFor(c.userId, x).catch(() => null)))).filter((x): x is NonNullable<typeof x> => !!x).map(x => x.name);
-          const answers = await askToPost(c.userId, [pic.characterId], { mediaId, description: pic.description, studio: "", fee: 0, personName: String(u?.name || ""), group: others.join(", ") || "the group" });
+          const answers = await askToPost(c.userId, [pic.characterId], { mediaId, description: pic.description, studio: "", fee: 0, personName: String(u?.name || ""), group: others.join(", ") || "the group", peek: pic.peek });
           if (answers.some(v => !v.ok)) return NextResponse.json({ shared: false, answers });
         }
         const messages = await shareToGroup(c.userId, g, mediaId);
         // 💔 She said no and you shared it anyway.
         if (pic?.characterId && overrode.includes(pic.characterId)) {
           const [u] = await sql()`select name from users where id = ${c.userId}`;
-          await postedAnyway(c.userId, pic.characterId, { description: pic.description, studio: "", personName: String(u?.name || ""), theirLine: String((b.theirLines as Record<string, unknown> | undefined)?.[pic.characterId] || "").slice(0, 200), group: "the group" });
+          await postedAnyway(c.userId, pic.characterId, { description: pic.description, studio: "", personName: String(u?.name || ""), theirLine: String((b.theirLines as Record<string, unknown> | undefined)?.[pic.characterId] || "").slice(0, 200), group: "the group", peek: pic.peek });
         }
         return NextResponse.json({ shared: true, messages });
       }

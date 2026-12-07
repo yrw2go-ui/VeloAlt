@@ -1158,7 +1158,16 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
   const dmBox = useRef<HTMLInputElement>(null); // the message box, for putting the caret back after a *
   const sendMine = async (mediaId: string) => {
     setSending("…"); setErr("");
-    try { const r = await api<{ added: DmMsg[] }>("/api/pica", { action: "dm.me.send", id, mediaId }); setMsgs(m => [...(m || []), ...r.added]); }
+    try {
+      let r = await api<{ shared?: boolean; added: DmMsg[]; answers?: { id: string; name: string; ok: boolean; line: string }[] }>("/api/pica", { action: "dm.me.send", id, mediaId });
+      if (r.shared === false) {
+        // 🙋 She said no. You can still send it — it can hurt her trust and happiness, depending on the picture.
+        const no = (r.answers || []).filter(a => !a.ok);
+        if (!(await confirmAsk(`${no.map(a => a.name).join(", ")} said no: "${no[0]?.line || ""}" If you send it anyway it can really hurt ${no.length > 1 ? "their" : "her"} trust and happiness — some won't mind, some will, depending on the picture. Send it anyway?`, { yes: "Send anyway", danger: true }))) { setSending(""); return; }
+        r = await api("/api/pica", { action: "dm.me.send", id, mediaId, overrideIds: no.map(a => a.id), theirLines: Object.fromEntries(no.map(a => [a.id, a.line])) });
+      }
+      setMsgs(m => [...(m || []), ...r.added]);
+    }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't send it."); }
     setSending("");
   };
