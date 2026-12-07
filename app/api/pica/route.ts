@@ -98,7 +98,21 @@ export async function POST(req: NextRequest) {
       case "dm.me.send": {
         if (!UUID.test(id) || !UUID.test(String(b.mediaId || ""))) return bad("Unknown account.");
         if (!allow(`pica-dm:${me}`, [{ ms: 60_000, max: 15 }, { ms: 86_400_000, max: 600 }])) return bad("Slow down a little — try again in a bit.", 429);
-        return NextResponse.json(await dmSendMine(me, id, String(b.mediaId)));
+        // 🙋 A picture of one of your characters: she's asked before it goes to someone else (shots from your own shoots skip this).
+        const mediaId = String(b.mediaId);
+        const pic = await pictureOf(me, mediaId).catch(() => null);
+        const ids = (v: unknown) => (Array.isArray(v) ? v.map(String) : [] as string[]);
+        const overrode = ids(b.overrideIds);
+        const [acc] = await sql()`select name from pica_accounts where id = ${id} and user_id = ${me}`.catch(() => []);
+        const [u] = await sql()`select name from users where id = ${me}`;
+        if (pic && !pic.shoot && pic.characterId && !overrode.includes(pic.characterId) && !ids(b.agreedIds).includes(pic.characterId)) {
+          const answers = await askToPost(me, [pic.characterId], { mediaId, description: pic.description, studio: "", fee: 0, personName: String(u?.name || ""), dm: String(acc?.name || "them"), peek: pic.peek });
+          if (answers.some(v => !v.ok)) return NextResponse.json({ added: [], shared: false, answers });
+        }
+        const sent = await dmSendMine(me, id, mediaId);
+        // 💔 She said no and you sent it anyway.
+        if (pic?.characterId && overrode.includes(pic.characterId)) await postedAnyway(me, pic.characterId, { description: pic.description, studio: "", personName: String(u?.name || ""), peek: pic.peek, dm: String(acc?.name || "them"), theirLine: String((b.theirLines as Record<string, unknown> | undefined)?.[pic.characterId] || "").slice(0, 200) });
+        return NextResponse.json({ ...sent, shared: true });
       }
       case "dm.me.photo": {
         if (!UUID.test(id)) return bad("Unknown account.");
@@ -334,11 +348,11 @@ export async function POST(req: NextRequest) {
           const verdicts = pic.shoot ? models.map(m => ({ id: m.id, name: m.name, ok: true, line: "" })) : [
             ...models.filter(m => agreed.has(m.id)).map(m => ({ id: m.id, name: m.name, ok: true, line: "" })),
             ...models.filter(m => overrode.includes(m.id)).map(m => ({ id: m.id, name: m.name, ok: true, line: String(b.theirLines?.[m.id] || "").slice(0, 200) })),
-            ...await askToPost(me, models.filter(m => !agreed.has(m.id) && !overrode.includes(m.id)).map(m => m.id), { mediaId: String(b.mediaId), description: pic.description, studio, fee: fee0, personName: String(u?.name || "") })];
+            ...await askToPost(me, models.filter(m => !agreed.has(m.id) && !overrode.includes(m.id)).map(m => m.id), { mediaId: String(b.mediaId), description: pic.description, studio, fee: fee0, personName: String(u?.name || ""), peek: pic.peek })];
           if (verdicts.some(v => !v.ok)) return NextResponse.json({ posted: false, answers: verdicts });
           const r = await postShoot(me, { mediaId: String(b.mediaId || ""), caption: String(b.caption || ""), studio: String(b.studio || ""), models, fee: Math.max(0, Math.round(Number(b.fee) || 0)), personName: String(u?.name || "") });
           // 💔 They said no and you posted anyway: it costs you with each of them.
-          const hurt = await Promise.all(overrode.map((x: string) => postedAnyway(me, x, { description: pic.description, studio, personName: String(u?.name || ""), fee: fee0, theirLine: String(b.theirLines?.[x] || "").slice(0, 200) })));
+          const hurt = await Promise.all(overrode.map((x: string) => postedAnyway(me, x, { description: pic.description, studio, personName: String(u?.name || ""), fee: fee0, peek: pic.peek, theirLine: String(b.theirLines?.[x] || "").slice(0, 200) })));
           return NextResponse.json({ posted: true, ...r, answers: verdicts, hurt, wallet: await walletFor(me) });
         } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
