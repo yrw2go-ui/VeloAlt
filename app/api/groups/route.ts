@@ -12,6 +12,7 @@ import { isReaction } from "../../lib/reactions";
 import { scrub } from "../../lib/secrets";
 import { groupPlans, addGroupPlan, setGroupPlan } from "../../lib/groupPlans";
 import { PlanError } from "../../lib/picaPlans";
+import { askToPost, pictureOf, postedAnyway } from "../../lib/proConsent";
 import { keepFrom, groupStudio, shotsOf } from "../../lib/studio";
 
 // 👥 Group chats. POST { action, ... }:
@@ -143,7 +144,26 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ studio: !!session, shots: session ? (await shotsOf(c.userId, g.id, session)).length : 0 });
       }
       case "photo.share":
-        return NextResponse.json({ messages: await shareToGroup(c.userId, g, String(b.mediaId || "")) });
+      {
+        // 🙋 A picture of one of them: she's asked before the whole group sees it (shots from your own shoots skip this).
+        const mediaId = String(b.mediaId || "");
+        const pic = await pictureOf(c.userId, mediaId).catch(() => null);
+        const ids = (v: unknown) => (Array.isArray(v) ? v.map(String) : [] as string[]);
+        const overrode = ids(b.overrideIds);
+        if (pic && !pic.shoot && pic.characterId && !overrode.includes(pic.characterId) && !ids(b.agreedIds).includes(pic.characterId)) {
+          const [u] = await sql()`select name from users where id = ${c.userId}`;
+          const others = (await Promise.all(g.member_ids.filter(x => x !== pic.characterId).map(x => getCharacterFor(c.userId, x).catch(() => null)))).filter((x): x is NonNullable<typeof x> => !!x).map(x => x.name);
+          const answers = await askToPost(c.userId, [pic.characterId], { mediaId, description: pic.description, studio: "", fee: 0, personName: String(u?.name || ""), group: others.join(", ") || "the group" });
+          if (answers.some(v => !v.ok)) return NextResponse.json({ shared: false, answers });
+        }
+        const messages = await shareToGroup(c.userId, g, mediaId);
+        // 💔 She said no and you shared it anyway.
+        if (pic?.characterId && overrode.includes(pic.characterId)) {
+          const [u] = await sql()`select name from users where id = ${c.userId}`;
+          await postedAnyway(c.userId, pic.characterId, { description: pic.description, studio: "", personName: String(u?.name || ""), theirLine: String((b.theirLines as Record<string, unknown> | undefined)?.[pic.characterId] || "").slice(0, 200), group: "the group" });
+        }
+        return NextResponse.json({ shared: true, messages });
+      }
       case "peek.draft":
       case "peek": {
         if (!aiReady()) return bad("Velo isn't set up yet (missing AI settings).", 503);

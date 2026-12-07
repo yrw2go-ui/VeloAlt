@@ -492,8 +492,14 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
         if (!f.mediaId) return;
         setBusy(true); setErr("");
         try {
-          const r = await api<{ messages: Msg[] }>("/api/groups", { action: "photo.share", id: group.id, mediaId: f.mediaId });
-          setMsgs(m => [...(m || []), ...r.messages]); unsaved.current++;
+          let r = await api<{ shared: boolean; messages?: Msg[]; answers?: { id: string; name: string; ok: boolean; line: string }[] }>("/api/groups", { action: "photo.share", id: group.id, mediaId: f.mediaId });
+          if (!r.shared) {
+            // 🙋 She said no. You can still share it — it can hurt her trust and happiness, depending on the picture.
+            const no = (r.answers || []).filter(a => !a.ok);
+            if (!(await confirmAsk(`${no.map(a => a.name).join(", ")} said no: "${no[0]?.line || ""}" If you share it anyway it can really hurt ${no.length > 1 ? "their" : "her"} trust and happiness — some won't mind, some will, depending on the picture. Share it anyway?`, { yes: "Share anyway", danger: true }))) { setBusy(false); return; }
+            r = await api("/api/groups", { action: "photo.share", id: group.id, mediaId: f.mediaId, overrideIds: no.map(a => a.id), theirLines: Object.fromEntries(no.map(a => [a.id, a.line])) });
+          }
+          setMsgs(m => [...(m || []), ...(r.messages || [])]); unsaved.current++;
         } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't share that."); }
         setBusy(false);
       }} />}
