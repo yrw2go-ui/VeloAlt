@@ -1,4 +1,4 @@
-// 👥 Group chats: the person and 2–6 characters in one thread. Each character replies as herself
+// 👥 Group chats: the person and 2–8 characters in one thread. Each character replies as herself
 // (her own personality, memory and feelings) and saves her own memory of it. Characters who didn't
 // know each other meet here: they're linked automatically for this person (with how they met), start
 // as acquaintances, and become friends the more they all chat together (see chat_bonds, friends.ts).
@@ -49,7 +49,7 @@ export async function groupFaces(g: Group): Promise<{ id: string; name: string; 
 
 /** A new group. Anyone in it who didn't know each other meets now (for this person). */
 export async function createGroup(userId: string, memberIds: string[], title: string, personName: string): Promise<Group> {
-  const ids = [...new Set(memberIds.filter(x => /^[0-9a-f-]{36}$/i.test(x)))].slice(0, 6);
+  const ids = [...new Set(memberIds.filter(x => /^[0-9a-f-]{36}$/i.test(x)))].slice(0, 8);
   const chars = (await Promise.all(ids.map(id => getCharacter(id)))).filter((c): c is Character => !!c);
   if (chars.length < 2) throw new GroupError("Pick at least 2 characters.");
   const name = title.trim().slice(0, 60) || chars.map(c => c.name).join(", ").slice(0, 60);
@@ -447,7 +447,7 @@ export async function groupPeekAt(userId: string, g: Group, ids: string[], adult
 // The group (the same people's existing group, or a new one) goes "in person" at that place, and each of
 // them carries over their recent one-on-one with you, so everyone picks up right where they left off.
 export async function bringTogether(userId: string, fromId: string, otherIds: string[], place: string, personName: string): Promise<Group> {
-  const ids = [...new Set([fromId, ...otherIds.filter(x => /^[0-9a-f-]{36}$/i.test(x))])].slice(0, 6);
+  const ids = [...new Set([fromId, ...otherIds.filter(x => /^[0-9a-f-]{36}$/i.test(x))])].slice(0, 8);
   const chars = (await Promise.all(ids.map(id => getCharacter(id)))).filter((c): c is Character => !!c);
   if (chars.length < 2) throw new GroupError("Pick who you're bringing.");
   const sorted = chars.map(c => c.id).sort();
