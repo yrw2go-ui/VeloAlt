@@ -41,7 +41,7 @@ export function ShootBizSheet({ scope, onClose }: { scope: { characterId?: strin
     <div role="dialog" aria-modal="true" data-testid="shootbiz-sheet" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 3200 }} onClick={onClose}>
       <div className="card" onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 560, maxHeight: "92dvh", overflowY: "auto", borderBottomLeftRadius: 0, borderBottomRightRadius: 0, display: "flex", flexDirection: "column", gap: 10, padding: 14 }}>
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <div style={{ fontWeight: 800, fontSize: 17 }}>📸 Studio business</div>
+          <div className="row" style={{ gap: 8, fontWeight: 800, fontSize: 17 }}>{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/a-plus-modeling.png" alt="A+ Modeling" width={32} height={32} style={{ borderRadius: "50%" }} /> Studio business</div>
           <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
         </div>
         {!st && !err && <div className="muted">Loading…</div>}

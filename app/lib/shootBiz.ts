@@ -6,6 +6,8 @@ import { scrub } from "./secrets";
 import { accountsFor } from "./giftsDb";
 
 export const MAX_FEE = 100_000;
+/** 🏢 The agency every shoot goes out under, unless you rename it. */
+export const AGENCY = "A+ Modeling";
 
 let ready: Promise<void> | null = null;
 const ensure = () => (ready ??= (async () => {
@@ -19,7 +21,7 @@ export class BizError extends Error {}
 export async function studioName(userId: string): Promise<string> {
   await ensure();
   const [r] = await sql()`select name from pica_studio where user_id = ${userId}`.catch(() => []);
-  return r ? String(r.name) : "";
+  return r && String(r.name).trim() ? String(r.name) : AGENCY;
 }
 async function saveStudioName(userId: string, name: string) {
   await ensure();

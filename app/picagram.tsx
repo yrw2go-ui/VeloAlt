@@ -270,7 +270,7 @@ function PostCard({ p, me, obs, onChange, onProfile, onFollow, onNote, onRemoved
         </div>
       )}
       <div className="row" style={{ gap: 10, padding: "10px 14px" }}>
-        <span onClick={() => acc && onProfile(acc.id)} style={{ cursor: acc ? "pointer" : undefined, display: "flex" }}><Avatar name={p.author.name} url={p.author.portrait} /></span>
+        <span onClick={() => acc && onProfile(acc.id)} style={{ cursor: acc ? "pointer" : undefined, display: "flex" }}><Avatar name={p.pro ? p.pro.studio : p.author.name} url={p.pro ? "/a-plus-modeling.png" : p.author.portrait} /></span>
         <div style={{ flex: 1, minWidth: 0 }} onClick={() => acc && onProfile(acc.id)} data-testid={acc ? "pica-account" : undefined}>
           <div style={{ fontWeight: 800, fontSize: 14, cursor: acc ? "pointer" : undefined }}>{p.pro ? <>{p.pro.studio} <span title="Verified studio" style={{ color: "#3b82f6" }}>✔</span></> : p.author.id ? p.author.name : acc ? acc.handle : `${me} (you)`}</div>
           {p.pro && <div className="muted" style={{ fontSize: 11 }} data-testid="pica-pro">📸 Professional shoot{p.pro.models.length ? ` · Models: ${p.pro.models.join(", ")}` : ""}{p.pro.paid ? " · 💵 Paid shoot" : ""}</div>}
