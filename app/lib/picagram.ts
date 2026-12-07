@@ -702,7 +702,7 @@ async function accountPosts(userId: string, day: string, isToday: boolean, u: U,
     const p = plan.find(x => Number(x.n) === i + 1) || plan.find(x => String(x.handle || "").replace(/^@/, "").toLowerCase() === String(a.handle)) || null;
     const photo = scrub(String(p?.photo || `${a.name} candid sensual lifestyle photo, natural light,`)).slice(0, 600), caption = noJargon(scrub(String(p?.caption || "✨"))).slice(0, 600);
     const media = await startMedia(userId, { kind: "image", with_me: true, they_asked: true, description: photo },
-      { characterId: null, who: String(a.name), appearance: String(a.look), refs: await refsOf(a), romantic: u.adult, offer: false, other: null, pica: true }).catch(() => null);
+      { characterId: a.character_id ? String(a.character_id) : null, who: String(a.name), appearance: String(a.look), refs: await refsOf(a), romantic: u.adult, offer: false, other: null, pica: true }).catch(() => null);
     if (!media) continue;
     if (!a.avatar_media_id) await sql()`update pica_accounts set avatar_media_id = ${media.id} where id = ${String(a.id)}`;
     const at = isToday && i === 0 ? now - rand(5, 40) * 60_000 : start + Math.random() * (end - start);
@@ -828,7 +828,7 @@ async function postFor(userId: string, a: Record<string, unknown>, u: U, at: num
   // ✍️ Every post's photo goes to the picture service word for word, the way peek, ICU and
   // group photos do — her own pictures still carry her face, so nothing has to describe it.
   const shoot = (description: string) => startMedia(userId, { kind: "image", with_me: true, they_asked: true, description },
-    { characterId: null, who: String(a.name), appearance: String(a.look), refs, romantic: u.adult, offer: false, other: null, pica: true, ...(refs.length ? { raw: true } : {}) });
+    { characterId: a.character_id ? String(a.character_id) : null, who: String(a.name), appearance: String(a.look), refs, romantic: u.adult, offer: false, other: null, pica: true, ...(refs.length ? { raw: true } : {}) });
   let media = await shoot(photo).catch((e: unknown) => e);
   // A description that mentions lingerie (even to forbid it) is refused. One plain retry still makes her face.
   if (media instanceof Error) {
