@@ -307,13 +307,14 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   const [asking, setAsking] = useState(false);
   // 📸 Put away, not lost: a bar brings it back so her "sending it now" never hangs.
   const [hidden, setHidden] = useState<typeof ask>(null);
+  const [outfitPick, setOutfitPick] = useState(false); // 👗 make the prompt sent their outfit
   const [placePick, setPlacePick] = useState(""); // 📍 an exact location photo picked in the ask / peek popups
   const sendAsk = async (description: string) => {
     if (!ask) return;
     setAsking(true);
     try {
-      const r = await data<{ media: Media; messageId: string }>("photo.make", { ...ask, description, ...thread, ...(placePick ? { placePhotoId: placePick } : {}) });
-      setPlacePick("");
+      const r = await data<{ media: Media; messageId: string }>("photo.make", { ...ask, description, ...thread, ...(placePick ? { placePhotoId: placePick } : {}), ...(outfitPick ? { outfit: true } : {}) });
+      setPlacePick(""); setOutfitPick(false);
       setAsk(null); setHidden(null);
       setMsgs(list => [...(list || []), { id: r.messageId, at: new Date().toISOString(), role: "assistant", content: mediaNote(r.media), media: r.media }]);
     } catch (e) { setErr(e instanceof Error ? e.message : "That picture didn't go through."); setAsk(null); }
@@ -379,8 +380,8 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     setPeekSheet(p => (p ? { ...p, loading: true, error: undefined } : p));
     try {
       const icu = !!peekSheet?.icu, us = !!peekSheet?.us;
-      const r = await data<{ media: Media; userMsgId: string; mediaMsgId: string }>(icu ? "icu" : "scene.peek", { characterId: cid, description, ...(us ? { us: true } : {}), ...(placePick ? { placePhotoId: placePick } : {}) });
-      setPlacePick("");
+      const r = await data<{ media: Media; userMsgId: string; mediaMsgId: string }>(icu ? "icu" : "scene.peek", { characterId: cid, description, ...(us ? { us: true } : {}), ...(placePick ? { placePhotoId: placePick } : {}), ...(outfitPick ? { outfit: true } : {}) });
+      setPlacePick(""); setOutfitPick(false);
       setPeekSheet(null);
       setMsgs(list => [...(list || []), { id: r.userMsgId, at: new Date().toISOString(), role: "user", content: us ? "*us*" : icu ? "*ICU*" : "*peek*", peek: true }, { id: r.mediaMsgId, at: new Date().toISOString(), role: "assistant", content: "(peek)", media: r.media, peek: true }]);
     } catch (e) { setPeekSheet(p => (p ? { ...p, loading: false, error: e instanceof Error ? e.message : "Couldn't peek right now." } : p)); }
@@ -802,7 +803,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
       {mySheet && <MyPhotoSheet withPlace title={`Send ${who} a photo of you`}
         draft={a => data<{ description: string }>("me.photo.draft", { ...thread, about: a }).then(r => r.description)}
         onMake={sendMyPhoto} onClose={() => setMySheet(false)} />}
-      {ask && <AskSheet place={placePick} onPlace={setPlacePick} who={who} ask={ask} busy={asking} onChange={d => setAsk(a => (a ? { ...a, description: d } : a))} onSend={sendAsk}
+      {ask && <AskSheet outfit={outfitPick} onOutfit={setOutfitPick} place={placePick} onPlace={setPlacePick} who={who} ask={ask} busy={asking} onChange={d => setAsk(a => (a ? { ...a, description: d } : a))} onSend={sendAsk}
         onClose={() => { setAsk(null); setHidden(null); }} onHide={() => { setHidden(ask); setAsk(null); }} />}
       {!ask && hidden && (
         <div style={{ padding: "0 12px 6px" }}>
@@ -811,7 +812,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
           </button>
         </div>
       )}
-      {peekSheet && character && <PeekSheet place={placePick} onPlace={setPlacePick} who={character.name} sheet={peekSheet} brains={brains} theirs={character.brain === "claude" ? "" : character.brain || ""} onChange={d => setPeekSheet(p => (p ? { ...p, description: d } : p))} onWriter={w => setPeekSheet(p => (p ? { ...p, writer: w } : p))} onRewrite={rewritePeek} onSend={sendPeek} onClose={() => setPeekSheet(null)} />}
+      {peekSheet && character && <PeekSheet outfit={outfitPick} onOutfit={setOutfitPick} place={placePick} onPlace={setPlacePick} who={character.name} sheet={peekSheet} brains={brains} theirs={character.brain === "claude" ? "" : character.brain || ""} onChange={d => setPeekSheet(p => (p ? { ...p, description: d } : p))} onWriter={w => setPeekSheet(p => (p ? { ...p, writer: w } : p))} onRewrite={rewritePeek} onSend={sendPeek} onClose={() => setPeekSheet(null)} />}
       {sceneSheet && character && <SceneSheet key={fromPlan?.id || "new"} who={character.name} plan={fromPlan} onClose={() => { setSceneSheet(false); setFromPlan(null); }} onStart={startScene} />}
       <div data-testid="chat-log" {...swipe} style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         {shown.map((m, i) => m.draft ? <DraftCard key={m.draft.id} d={m.draft} onReport={reload} /> : (
@@ -1068,8 +1069,8 @@ export function FileThumb({ f, size }: { f: { url: string; thumb?: string | null
  * 📸 A picture you asked her for: you see exactly what's going to the picture service first, the
  * same as a peek. Send it as it is, change a line, or drop it.
  */
-function AskSheet({ place, onPlace, who, ask, busy, onChange, onSend, onClose, onHide }: {
-  place: string; onPlace: (id: string) => void; who: string; ask: { kind: "image" | "video"; description: string }; busy: boolean;
+function AskSheet({ outfit, onOutfit, place, onPlace, who, ask, busy, onChange, onSend, onClose, onHide }: {
+  outfit: boolean; onOutfit: (on: boolean) => void; place: string; onPlace: (id: string) => void; who: string; ask: { kind: "image" | "video"; description: string }; busy: boolean;
   onChange: (d: string) => void; onSend: (d: string) => void; onClose: () => void; onHide: () => void;
 }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
@@ -1084,6 +1085,10 @@ function AskSheet({ place, onPlace, who, ask, busy, onChange, onSend, onClose, o
         <textarea value={ask.description} onChange={e => onChange(e.target.value)} maxLength={1500} autoFocus data-testid="ask-prompt"
           style={{ width: "100%", minHeight: 110, resize: "vertical", padding: "8px 10px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--card)", color: "var(--text)", fontSize: 14 }} />
         {ask.kind === "image" && <PlacePhotoPick value={place} onChange={onPlace} />}
+        {ask.kind === "image" && <label className="row" style={{ gap: 10, fontSize: 13 }}>
+          <input type="checkbox" checked={outfit} onChange={e => onOutfit(e.target.checked)} data-testid="make-outfit" style={{ width: 20, height: 20, flexShrink: 0 }} />
+          <span>👗 Make this their outfit <span className="muted">(they can see what they&apos;re wearing from this)</span></span>
+        </label>}
         <div className="row" style={{ gap: 8 }}>
           <button type="button" className="ghost" onClick={onClose} disabled={busy} data-testid="ask-cancel" style={{ padding: "10px 14px" }}>Cancel</button>
           <button type="button" className="btn" onClick={() => onSend(ask.description)} disabled={busy || ask.description.trim().length < 5} data-testid="ask-send" style={{ flex: 1, padding: "10px 14px" }}>{busy ? "…" : "Send it"}</button>
@@ -1093,7 +1098,7 @@ function AskSheet({ place, onPlace, who, ask, busy, onChange, onSend, onClose, o
   );
 }
 
-function PeekSheet({ place, onPlace, who, sheet, brains, theirs, onChange, onWriter, onRewrite, onSend, onClose }: { place: string; onPlace: (id: string) => void; who: string; sheet: { description: string; loading: boolean; error?: string; icu?: boolean; us?: boolean; writer: string }; brains: string[]; theirs: string; onChange: (d: string) => void; onWriter: (w: string) => void; onRewrite: () => void; onSend: (d: string) => void; onClose: () => void }) {
+function PeekSheet({ outfit, onOutfit, place, onPlace, who, sheet, brains, theirs, onChange, onWriter, onRewrite, onSend, onClose }: { outfit: boolean; onOutfit: (on: boolean) => void; place: string; onPlace: (id: string) => void; who: string; sheet: { description: string; loading: boolean; error?: string; icu?: boolean; us?: boolean; writer: string }; brains: string[]; theirs: string; onChange: (d: string) => void; onWriter: (w: string) => void; onRewrite: () => void; onSend: (d: string) => void; onClose: () => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   // Who can write it: Claude, plus the Atlas brains this server has set up. Hers is the default.
   const options = [{ id: "", label: "Claude (same as Velo)" }, ...BRAIN_OPTIONS.filter(o => o.atlas && (brains.includes(o.id) || o.id === theirs)).map(o => ({ id: o.id as string, label: o.label as string }))];
@@ -1110,6 +1115,10 @@ function PeekSheet({ place, onPlace, who, sheet, brains, theirs, onChange, onWri
         <textarea value={sheet.description} onChange={e => onChange(e.target.value)} maxLength={1500} rows={5} aria-label="Peek description" disabled={sheet.loading}
           placeholder={sheet.loading ? "Writing what you'd see…" : "e.g. Her at a candlelit corner table in an emerald dress, laughing and glancing up at me"} style={{ resize: "vertical" }} />
         <PlacePhotoPick value={place} onChange={onPlace} />
+        <label className="row" style={{ gap: 10, fontSize: 13 }}>
+          <input type="checkbox" checked={outfit} onChange={e => onOutfit(e.target.checked)} data-testid="make-outfit" style={{ width: 20, height: 20, flexShrink: 0 }} />
+          <span>👗 Make this their outfit <span className="muted">(they can see what they&apos;re wearing from this)</span></span>
+        </label>
         <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
           <label className="row muted" style={{ gap: 4, fontSize: 12 }} title="Who writes it">🧠
             <select value={sheet.writer} aria-label="Who writes it" data-testid="peek-writer" disabled={sheet.loading} onChange={e => onWriter(e.target.value)}
