@@ -878,11 +878,17 @@ export async function POST(req: NextRequest) {
       // 🖼️ Every picture they have (from any chat, peeks, Picagram), newest first — to attach one to a message.
       case "gallery.pick": {
         const before = typeof b.before === "string" && !Number.isNaN(Date.parse(b.before)) ? b.before : null;
+        // 🧑 Narrow it to one character's pictures ("me" = the ones with no character).
+        const who = typeof b.characterId === "string" && /^[0-9a-f-]{36}$/i.test(b.characterId) ? b.characterId : null;
+        const noChar = b.characterId === "me";
         const rows = await db`select f.id, m.id as media_id, f.url, f.name, f.content_type, m.created_at::text as at, t.url as thumb, c.name as who, coalesce((to_jsonb(m)->>'pica')::boolean, false) as pica
           from velo_media m join velo_files f on f.id = m.file_id and f.user_id = m.user_id left join velo_files t on t.id = m.thumb_file_id left join chat_characters c on c.id = m.character_id
           where m.user_id = ${me} and m.kind = 'image' and m.status = 'done' and (${before}::timestamptz is null or m.created_at < ${before}::timestamptz)
+            and (${who}::uuid is null or m.character_id = ${who}::uuid) and (not ${noChar} or m.character_id is null)
           order by m.created_at desc limit 30`;
-        return NextResponse.json({ items: rows.map(r => ({ id: String(r.id), mediaId: String(r.media_id), url: String(r.url), thumb: r.thumb ? String(r.thumb) : null, name: String(r.name || "photo.jpg"), type: String(r.content_type || "image/jpeg"), at: String(r.at), from: r.pica ? "Picagram" : r.who ? String(r.who) : "Velo" })) });
+        const people = before ? undefined : (await db`select c.id, c.name, count(*)::int as n from velo_media m join chat_characters c on c.id = m.character_id
+          where m.user_id = ${me} and m.kind = 'image' and m.status = 'done' group by c.id, c.name order by n desc, c.name limit 60`).map(r => ({ id: String(r.id), name: String(r.name), n: Number(r.n) }));
+        return NextResponse.json({ people, items: rows.map(r => ({ id: String(r.id), mediaId: String(r.media_id), url: String(r.url), thumb: r.thumb ? String(r.thumb) : null, name: String(r.name || "photo.jpg"), type: String(r.content_type || "image/jpeg"), at: String(r.at), from: r.pica ? "Picagram" : r.who ? String(r.who) : "Velo" })) });
       }
       case "gallery.keep":
         if (!needId()) return bad("Unknown picture.");

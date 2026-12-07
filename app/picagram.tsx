@@ -787,8 +787,11 @@ function PickFromGallery({ onClose, onPick }: { onClose: () => void; onPick: (me
   type Item = { id: string; mediaId: string; url: string; thumb: string | null; at: string; from: string };
   const [items, setItems] = useState<Item[] | null>(null);
   const [more, setMore] = useState(true);
-  const load = async (before: string | null) => {
-    const r = await data<{ items: Item[] }>("gallery.pick", before ? { before } : {}).catch(() => ({ items: [] as Item[] }));
+  const [people, setPeople] = useState<{ id: string; name: string; n: number }[]>([]);
+  const [who, setWho] = useState(""); // "" = everything, "me" = mine, else a character
+  const load = async (before: string | null, w = who) => {
+    const r = await data<{ items: Item[]; people?: { id: string; name: string; n: number }[] }>("gallery.pick", { ...(before ? { before } : {}), ...(w ? { characterId: w } : {}) }).catch(() => ({ items: [] as Item[], people: undefined }));
+    if (r.people) setPeople(r.people);
     setItems(l => [...(before ? l || [] : []), ...r.items]); setMore(r.items.length >= 30);
   };
   useEffect(() => { load(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -799,6 +802,13 @@ function PickFromGallery({ onClose, onPick }: { onClose: () => void; onPick: (me
           <div style={{ fontWeight: 800, fontSize: 17 }}>🖼️ Send a picture</div>
           <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
         </div>
+        {people.length > 0 && (
+          <select value={who} onChange={e => { setWho(e.target.value); setItems(null); load(null, e.target.value); }} data-testid="dm-pick-who" aria-label="Whose pictures" style={{ width: "100%" }}>
+            <option value="">All pictures</option>
+            <option value="me">Mine / no character</option>
+            {people.map(p => <option key={p.id} value={p.id}>{p.name} ({p.n})</option>)}
+          </select>
+        )}
         {items && !items.length && <div className="muted" style={{ textAlign: "center", padding: 20 }}>No pictures yet</div>}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4 }}>
           {(items || []).map(it => (
@@ -810,7 +820,7 @@ function PickFromGallery({ onClose, onPick }: { onClose: () => void; onPick: (me
             </button>
           ))}
         </div>
-        {items && more && <button className="ghost" onClick={() => load(items.at(-1)?.at || null)}>Show more</button>}
+        {items && more && <button className="ghost" onClick={() => load(items.at(-1)?.at || null, who)}>Show more</button>}
       </div>
     </div>
   );
