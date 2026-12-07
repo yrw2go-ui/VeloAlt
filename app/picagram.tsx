@@ -21,6 +21,7 @@ import { cleanTraits, DEFAULT_TRAITS, type TraitKey } from "./lib/traits";
 import { stamp } from "./lib/when";
 import { confirmAsk } from "./lib/dialog";
 import { useSwipe } from "./lib/swipe";
+import { DmPlanSheet, DmPlanBar, ymd, type DmPlan } from "./dmplan";
 
 type Comment = { id: string; who: string; me: boolean; known: boolean; text: string; created_at: string };
 type Post = { id: string; saved: boolean; author: { id: string | null; name: string; portrait: string | null; away: string | null; account?: { id: string; handle: string; followed: boolean } }; kind: "image" | "text"; caption: string; media: Media | null; likes: number; liked: boolean; liked_by: string[]; comments: number; preview: Comment[]; created_at: string; all?: Comment[]; pro?: { studio: string; models: string[]; paid: number; casting?: { id: string; title: string; attire: string; fee: number; boldness: number; signed: number } } };
@@ -1058,6 +1059,22 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [mySheet, setMySheet] = useState(false);
+  // 📅 Plans with her: the sheet to make one, and what's coming up.
+  const [planOpen, setPlanOpen] = useState(false);
+  const [plans, setPlans] = useState<DmPlan[]>([]);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planErr, setPlanErr] = useState("");
+  useEffect(() => { api<{ plans: DmPlan[] }>("/api/pica", { action: "dm.plans", id }).then(r => setPlans(r.plans)).catch(() => {}); }, [id]);
+  const savePlan = async (p: { title: string; details: string; day: string; time: string; kind: "video" | "person" }) => {
+    setPlanBusy(true); setPlanErr("");
+    try {
+      const r = await api<{ plan: DmPlan; added?: DmMsg[] }>("/api/pica", { action: "dm.plan.add", id, today: ymd(), ...p });
+      setPlans(l => [...l, r.plan].sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time)));
+      setMsgs(m => [...(m || []), ...(r.added || [])]);
+      setPlanOpen(false);
+    } catch (e) { setPlanErr(e instanceof Error ? e.message : "Couldn't save it."); }
+    setPlanBusy(false);
+  };
   // 🖼️📎 Send her something you already have: from the gallery, or straight off the phone.
   // 🗑 Long-press a written message to start picking (up to 10). A message with a picture in it
   // isn't selectable at all, so a long press on a photo stays the phone's own save-and-share.
@@ -1174,6 +1191,7 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
       <div className="row" style={{ padding: "10px 14px", gap: 10, borderBottom: "1px solid var(--border)" }}>
         <button className="ghost" onClick={onClose} aria-label="Back" style={{ padding: "4px 10px" }}>←</button>
         {acc && <span onClick={() => onProfile(acc.id)} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", flex: 1, minWidth: 0 }}><Avatar name={acc.name} url={acc.avatar} size={32} /><b style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{acc.handle}</b></span>}
+        <button className="ghost" onClick={() => { setPlanErr(""); setPlanOpen(true); }} aria-label="Make a plan" data-testid="dm-plan-open" style={{ padding: "4px 10px" }}>📅</button>
         {acc && brains.length > 0 && (
           <label className="row" style={{ gap: 4, fontSize: 12 }} title="Her brain">🧠
             <select value={acc.brain || ""} aria-label="Her brain" data-testid="dm-brain" onChange={async e => { const b = e.target.value; setAcc(x => (x ? { ...x, brain: b } : x)); await api("/api/pica", { action: "dm.brain", id, brain: b }).catch(err => setErr(err instanceof Error ? err.message : "Couldn't change it.")); }}
@@ -1214,6 +1232,8 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
           </button>
         </div>
       )}
+      {planOpen && <DmPlanSheet who={acc?.name || "her"} busy={planBusy} err={planErr} onClose={() => setPlanOpen(false)} onSave={savePlan} />}
+      {!selected && <DmPlanBar plans={plans} onChange={pid => setPlans(l => l.filter(x => x.id !== pid))} />}
       {pick && <PickFromGallery onClose={() => setPick(false)} onPick={m => { setPick(false); sendMine(m); }} />}
       {mySheet && <MyPhotoSheet title={`Send ${acc?.name || "her"} a photo of you`} draft={a => api<{ description: string }>("/api/pica", { action: "dm.me.draft", id, about: a }).then(r => r.description)}
         withPlace onMake={async (d, pl) => { const r = await api<{ added: DmMsg[] }>("/api/pica", { action: "dm.me.photo", id, description: d, ...(pl ? { placePhotoId: pl } : {}) }); setMsgs(m => [...(m || []), ...r.added]); setMySheet(false); }} onClose={() => setMySheet(false)} />}

@@ -9,6 +9,7 @@ import { MediaError, mediaReady } from "../../lib/media";
 import { createCasting, castingFor, bookApplicant, payApplicant } from "../../lib/casting";
 import { BizError } from "../../lib/shootBiz";
 import { walletFor } from "../../lib/giftsDb";
+import { dmPlans, addDmPlan, setDmPlan, PlanError } from "../../lib/picaPlans";
 import { dmThreads, dmUnread, dmOpen, dmSend, dmSendPhoto, dmPhotoMake, dmBrain, dmMyPhotoDraft, dmMyPhoto, dmSendMine, DmError, dmDelete, dmEdit } from "../../lib/picaDm";
 import { ensurePicaDays, picaFeed, picaComments, picaLike, picaSeen, picaComment, picaPost, picaLooked, picaFollow, picaProfile, picaSave, picaSetAvatar, picaRefs, picaSavedList, picaFollowing, picaBefriend, picaCounts, picaDeletePost, picaCreateAccount, picaPictureAbout, picaRedoDraft, picaRedo, picaWithMe, picaMe, picaMeBio, picaBio, picaPersona, picaLives, picaName, picaHandle, picaCaption, picaCharacters, picaHide, accountFor, picaNew, picaNewPost, picaFromPhoto, myPhotoDraft, newFaces, picaDeleteAccount, PicaLimit, picaCommentEdit } from "../../lib/picagram";
 
@@ -54,6 +55,19 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ accountId: await picaFromPhoto(me, id) });
       }
       // ✉️ DMs with accounts (characters chat in the normal chat).
+      // 📅 Plans with someone in DMs: list them, add one (she answers in her own voice), finish or cancel one.
+      case "dm.plans": return UUID.test(id) ? NextResponse.json({ plans: await dmPlans(me, id) }) : bad("Unknown account.");
+      case "dm.plan.add": {
+        if (!UUID.test(id)) return bad("Unknown account.");
+        if (!allow(`pica-dm:${me}`, [{ ms: 60_000, max: 15 }, { ms: 86_400_000, max: 600 }])) return bad("Slow down a little — try again in a bit.", 429);
+        try {
+          const plan = await addDmPlan(me, id, { title: String(b.title || ""), details: String(b.details || ""), day: String(b.day || ""), time: String(b.time || ""), kind: String(b.kind || "") }, String(b.today || ""));
+          const when = `${plan.day}${plan.time ? ` at ${plan.time}` : ""}`;
+          const say = `📅 Let's plan ${plan.kind === "video" ? "a video chat" : "to meet up"}: ${plan.title} — ${when}.${plan.details ? ` ${plan.details}` : ""} Does that work for you?`;
+          return NextResponse.json({ plan, ...(await dmSend(me, id, say)) });
+        } catch (e) { if (e instanceof PlanError || e instanceof DmError) return bad(e.message); throw e; }
+      }
+      case "dm.plan.set": return (await setDmPlan(me, String(b.planId || ""), b.status === "done" ? "done" : "skipped")) ? NextResponse.json({ ok: true }) : bad("That plan wasn't found.");
       case "dm.threads": return NextResponse.json({ threads: await dmThreads(me) });
       case "dm.open": return UUID.test(id) ? NextResponse.json(await dmOpen(me, id)) : bad("Unknown account.");
       // 📸 A photo of you: the description to check (step 1), then exactly that (step 2).
