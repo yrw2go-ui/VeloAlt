@@ -6,6 +6,7 @@ import { useBack } from "./lib/back";
 import { api, data, uploadFile, uploadPicaPicture } from "./lib/api";
 import { hideSecrets } from "./lib/secrets";
 import { noJargon } from "./lib/text";
+import { CastingSheet, ApplicantsSheet } from "./casting";
 import { MediaView, useSwipeNav, SwipeArrow, type Media } from "./media";
 import { EditSheet } from "./edit";
 import { MentionPicker, putName } from "./mention";
@@ -22,7 +23,7 @@ import { confirmAsk } from "./lib/dialog";
 import { useSwipe } from "./lib/swipe";
 
 type Comment = { id: string; who: string; me: boolean; known: boolean; text: string; created_at: string };
-type Post = { id: string; saved: boolean; author: { id: string | null; name: string; portrait: string | null; away: string | null; account?: { id: string; handle: string; followed: boolean } }; kind: "image" | "text"; caption: string; media: Media | null; likes: number; liked: boolean; liked_by: string[]; comments: number; preview: Comment[]; created_at: string; all?: Comment[]; pro?: { studio: string; models: string[]; paid: number } };
+type Post = { id: string; saved: boolean; author: { id: string | null; name: string; portrait: string | null; away: string | null; account?: { id: string; handle: string; followed: boolean } }; kind: "image" | "text"; caption: string; media: Media | null; likes: number; liked: boolean; liked_by: string[]; comments: number; preview: Comment[]; created_at: string; all?: Comment[]; pro?: { studio: string; models: string[]; paid: number; casting?: { id: string; title: string; attire: string; fee: number; boldness: number; signed: number } } };
 
 /** 🕒 When it went up / was sent — small and quiet. */
 const When = ({ at, align }: { at?: string; align?: "left" | "right" | "center" }) => {
@@ -49,6 +50,7 @@ export default function Picagram({ name, userId, onChat, openProfile, onProfileO
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const [composing, setComposing] = useState(false);
+  const [casting, setCasting] = useState(false); // 📣 a casting call from your agency
   // 📍 Back where you were: a refresh (or an update) keeps the screen you had open.
   const [place] = useState(() => (typeof window === "undefined" || !userId ? {} : readPlace(userId).pica || {}));
   const [profile, setProfile] = useState<string | null>(openProfile || place.profile || null);
@@ -157,6 +159,7 @@ export default function Picagram({ name, userId, onChat, openProfile, onProfileO
         <button className="ghost" onClick={() => setFollowingOpen(true)} aria-label="Following" data-testid="pica-following-open" style={{ padding: "6px 10px" }}>👥</button>
         <button className="ghost" onClick={() => setMine(true)} aria-label="My profile" data-testid="pica-me-open" style={{ padding: "6px 10px" }}>🙋</button>
         <button className="ghost" onClick={() => setMaking(true)} aria-label="Make someone" data-testid="pica-make-open" style={{ padding: "6px 10px" }}>👩</button>
+        <button className="ghost" onClick={() => setCasting(true)} aria-label="Casting call" data-testid="pica-casting-open" style={{ padding: "6px 10px" }}>📣</button>
         <button className="ghost" onClick={() => setNewPost(true)} aria-label="New post" data-testid="pica-newpost-open" style={{ padding: "6px 10px" }}>📝</button>
         <button className="ghost" onClick={() => setSavedOpen(true)} aria-label="Saved pictures" data-testid="pica-saved-open" style={{ padding: "6px 10px" }}>🔖</button>
         <button className="ghost" onClick={() => load(true)} disabled={loading} aria-label="Refresh" style={{ padding: "6px 10px" }}>↻</button>
@@ -182,6 +185,7 @@ export default function Picagram({ name, userId, onChat, openProfile, onProfileO
         onNewFaces={(names, error) => { setFollowingOpen(false); setNote(error ? `✨ ${names.join(", ")} just posted. ${error}` : `✨ ${names.join(", ")} just posted — have a look.`); load(true); }} />}
       {savedOpen && <Saved onClose={() => setSavedOpen(false)} />}
       {composing && <Composer onClose={() => setComposing(false)} onPosted={() => { setComposing(false); load(true); }} />}
+      {casting && <CastingSheet onClose={() => setCasting(false)} onPosted={() => { setCasting(false); load(true); }} />}
       {mine && <MyProfile name={name} onClose={() => setMine(false)} />}
       {making && <MakeHer onClose={() => setMaking(false)} onMade={id => { setMaking(false); load(true); setProfile(id); }} />}
     </div>
@@ -236,6 +240,7 @@ function PostCard({ p, me, obs, onChange, onProfile, onFollow, onNote, onRemoved
   // 👆 Press and hold a post to take it down. On a picture the phone wants to do its own thing, so
   // the menu opens on a long press and the phone's own one is waved off.
   const [ask, setAsk] = useState(false);
+  const [applicants, setApplicants] = useState(false); // 📣 who signed up for this casting call
   const held = useRef<ReturnType<typeof setTimeout> | null>(null);
   const letGo = () => { if (held.current) clearTimeout(held.current); held.current = null; };
   const hold = {
@@ -281,6 +286,13 @@ function PostCard({ p, me, obs, onChange, onProfile, onFollow, onNote, onRemoved
         <span className="muted" style={{ fontSize: 12 }} title={stamp(p.created_at)}>{ago(p.created_at)}</span>
         {!p.author.id && !acc && <button onClick={() => setAsk(true)} aria-label="Delete post" data-testid="pica-delete" style={{ background: "none", border: "none", cursor: "pointer", fontSize: 16, padding: "0 2px", color: "var(--muted)" }}>🗑</button>}
       </div>
+      {p.pro?.casting && (
+        <div data-testid="pica-casting" className="row" style={{ gap: 8, margin: "0 14px 8px", padding: "8px 12px", border: "1px solid var(--border)", borderRadius: 12, background: "var(--surface2)", fontSize: 13, alignItems: "center" }}>
+          <div style={{ flex: 1, minWidth: 0 }}><b>📣 Casting call</b> · {p.pro.casting.attire || "look TBA"} · {p.pro.casting.fee ? `$${p.pro.casting.fee.toLocaleString("en-US")} per model` : "unpaid"} · {p.pro.casting.signed} signed up</div>
+          {!p.author.id && !acc && <button className="btn" onClick={() => setApplicants(true)} data-testid="pica-casting-view" style={{ padding: "4px 12px", fontSize: 13, flexShrink: 0 }}>View signups</button>}
+        </div>
+      )}
+      {applicants && <ApplicantsSheet postId={p.id} onClose={() => setApplicants(false)} />}
       {p.media ? (
         <div {...hold} onDoubleClick={() => { if (!p.liked) like(); }} style={{ display: "flex", justifyContent: "center", background: "#000" }}><MediaView media={p.media} big who={p.author.name} /></div>
       ) : (
