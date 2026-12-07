@@ -1,0 +1,128 @@
+// 📣 Casting calls. A post from your agency says what the shoot is (title, attire, how daring the look is, pay).
+// Each of your characters sees it and decides for herself from her own sliders and personality — some sign up,
+// some pass — and says why in her own words. You see who signed up, book the ones you want and pay them.
+import { sql } from "./db";
+import { scrub } from "./secrets";
+import { writeText } from "./llm";
+import { brainForCharacter } from "./whichBrain";
+import { getCharacterFor, type Character } from "./characters";
+import { cleanTraits } from "./traits";
+import { studioName, payModels, BizError, MAX_FEE } from "./shootBiz";
+
+let ready: Promise<void> | null = null;
+const ensure = () => (ready ??= (async () => {
+  await sql()`create table if not exists pica_castings (id uuid primary key default gen_random_uuid(), user_id uuid not null, post_id uuid, title text not null, attire text not null default '', details text not null default '', fee int not null default 0, boldness int not null default 3, created_at timestamptz not null default now())`;
+  await sql()`create table if not exists pica_casting_apps (id uuid primary key default gen_random_uuid(), casting_id uuid not null, user_id uuid not null, character_id uuid not null, decision text not null, reason text not null default '', status text not null default 'applied', paid boolean not null default false, created_at timestamptz not null default now())`;
+})().catch(() => { ready = null; }));
+
+export const BOLD_LABELS = ["fully modest", "modest", "casual and covered", "everyday fashion", "fitted and stylish", "swimwear / athletic", "swimwear, a bit daring", "daring", "very daring", "bold", "boldest (still tasteful)"];
+const money = (n: number) => `$${n.toLocaleString("en-US")}`;
+
+export type CastIn = { title: string; attire: string; details: string; fee: number; boldness: number };
+export type CastTag = { id: string; title: string; attire: string; fee: number; boldness: number; signed: number };
+
+/** How comfortable she is with a daring look, 0–10, from her own sliders. */
+export function comfortOf(traits: unknown): number {
+  const t = cleanTraits(traits);
+  return t.suggestive * 0.35 + t.flirty * 0.25 + (10 - t.coldness) * 0.2 + t.energetic * 0.1 + t.humor * 0.1;
+}
+
+/** Would she sign up? Her comfort against how daring it is, plus what it pays and how much she wants to please you — with a little chance in it. */
+export function wouldApply(traits: unknown, c: { fee: number; boldness: number }, roll = Math.random()): boolean {
+  const t = cleanTraits(traits);
+  const money = c.fee >= 1000 ? 3 : c.fee >= 500 ? 2 : c.fee >= 250 ? 1 : c.fee > 0 ? 0.5 : 0;
+  const score = comfortOf(traits) - c.boldness + money + (t.love >= 7 ? 1 : 0) + (t.submissive >= 7 ? 1 : 0) + (roll * 3 - 1.5);
+  return score >= -1;
+}
+
+const plain = (yes: boolean, boldness: number) => yes
+  ? ["I'm in 🙂", "Count me in!", "Sounds fun — sign me up."][Math.floor(Math.random() * 3)]
+  : boldness >= 6 ? ["That's more than I'm comfortable with, sorry.", "Not my thing — pass.", "Hard no on that look 🙈"][Math.floor(Math.random() * 3)] : ["Not for me this time.", "I'll pass on this one.", "Can't make it work, sorry."][Math.floor(Math.random() * 3)];
+
+async function reasonFor(c: Character, yes: boolean, call: CastIn, agency: string, who: string): Promise<string> {
+  const raw = await writeText(await brainForCharacter(c.id), `You are ${c.name}. ${c.personality || ""}
+You just saw a casting call from ${agency}, the modeling agency run by ${who || "someone you know"}: "${call.title}" — the look is ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness] || ""}, and it pays ${call.fee ? money(call.fee) : "nothing"}.
+You have decided to ${yes ? "SIGN UP for it" : "PASS on it"}. Write what you would say about it in ONE short line (under 140 characters), in your own voice and the way you really text — ${yes ? "excited, nervous, cheeky, professional or about the money, whatever fits you" : "polite, blunt, embarrassed or joking, whatever fits you"}. No quotation marks, no stock phrases. Output only the line.`,
+    "Write your line.", 80, { ms: 15_000 }).catch(() => "");
+  return scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
+}
+
+const say = (userId: string, characterId: string, content: string) =>
+  sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'user', ${content.slice(0, 1500)}, ${characterId})`;
+
+/** 📣 Post the casting call to Pica under your agency, and let each character decide. */
+export async function createCasting(userId: string, input: CastIn, personName = ""): Promise<{ postId: string; castingId: string; signed: number; passed: number }> {
+  await ensure();
+  const title = scrub(input.title).replace(/\s+/g, " ").trim().slice(0, 100);
+  if (title.length < 3) throw new BizError("Give the casting call a title.");
+  const call: CastIn = { title, attire: scrub(input.attire).replace(/\s+/g, " ").trim().slice(0, 80), details: scrub(input.details).trim().slice(0, 600),
+    fee: Math.max(0, Math.min(MAX_FEE, Math.round(Number(input.fee) || 0))), boldness: Math.max(0, Math.min(10, Math.round(Number(input.boldness) || 0))) };
+  const agency = await studioName(userId);
+  const cap = [`📣 CASTING CALL — ${call.title}`, call.attire && `Look: ${call.attire} (${BOLD_LABELS[call.boldness]})`, `Pay: ${call.fee ? `${money(call.fee)} per model` : "unpaid"}`, call.details].filter(Boolean).join("\n");
+  const [post] = await sql()`insert into pica_posts (user_id, author_id, kind, caption, photo, media_id, likes_target, seen_at) values (${userId}, null, 'text', ${cap.slice(0, 2100)}, '', null, ${80 + Math.floor(Math.random() * 400)}, now()) returning id`;
+  await sql()`insert into pica_pro_posts (post_id, user_id, studio, models, paid) values (${post.id}, ${userId}, ${agency}, '{}'::text[], 0)`;
+  const [row] = await sql()`insert into pica_castings (user_id, post_id, title, attire, details, fee, boldness) values (${userId}, ${post.id}, ${call.title}, ${call.attire}, ${call.details}, ${call.fee}, ${call.boldness}) returning id`;
+  // Everyone of yours who could see it decides — up to a dozen, so it stays quick.
+  const ids = (await sql()`select id from chat_characters where created_by = ${userId} and (owner_id is null or intro_status = 'accepted')`).map(r => String(r.id)).sort(() => Math.random() - 0.5).slice(0, 12);
+  const chars = (await Promise.all(ids.map(id => getCharacterFor(userId, id).catch(() => null)))).filter((c): c is Character => !!c);
+  let signed = 0;
+  await Promise.all(chars.map(async c => {
+    const yes = wouldApply(c.traits, call);
+    const reason = await reasonFor(c, yes, call, agency, personName);
+    await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${row.id}, ${userId}, ${c.id}, ${yes ? "yes" : "no"}, ${reason})`;
+    if (yes) {
+      signed++;
+      await say(userId, c.id, `📣 You saw ${agency}'s casting call on Pica — "${call.title}" (look: ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness]}; pay: ${call.fee ? money(call.fee) : "none"}) — and you signed up for it. ${personName || "They"} runs the agency, and you don't know yet whether you're booked. You said: "${reason}"`);
+    }
+  }));
+  return { postId: String(post.id), castingId: String(row.id), signed, passed: chars.length - signed };
+}
+
+export type App = { id: string; characterId: string; name: string; portrait: string | null; decision: "yes" | "no"; reason: string; status: string; paid: boolean };
+
+export async function castingFor(userId: string, postId: string): Promise<{ casting: CastTag; apps: App[] } | null> {
+  await ensure();
+  const [c] = await sql()`select id, title, attire, fee, boldness from pica_castings where post_id = ${postId} and user_id = ${userId}`;
+  if (!c) return null;
+  const rows = await sql()`select a.id, a.character_id, a.decision, a.reason, a.status, a.paid, ch.name, f.url as portrait
+    from pica_casting_apps a join chat_characters ch on ch.id = a.character_id left join velo_files f on f.id = ch.portrait_file_id
+    where a.casting_id = ${c.id} and a.user_id = ${userId} order by (a.decision = 'yes') desc, ch.name`;
+  const apps = rows.map(r => ({ id: String(r.id), characterId: String(r.character_id), name: String(r.name), portrait: r.portrait ? String(r.portrait) : null, decision: r.decision === "yes" ? "yes" as const : "no" as const, reason: String(r.reason || ""), status: String(r.status), paid: !!r.paid }));
+  return { casting: { id: String(c.id), title: String(c.title), attire: String(c.attire), fee: Number(c.fee), boldness: Number(c.boldness), signed: apps.filter(a => a.decision === "yes").length }, apps };
+}
+
+/** ✅ Book one who signed up: she's told she got it. */
+export async function bookApplicant(userId: string, appId: string, personName = ""): Promise<boolean> {
+  await ensure();
+  const [a] = await sql()`update pica_casting_apps set status = 'booked' where id = ${appId} and user_id = ${userId} and decision = 'yes' and status = 'applied' returning character_id, casting_id`;
+  if (!a) return false;
+  const [c] = await sql()`select title, fee from pica_castings where id = ${a.casting_id}`;
+  await say(userId, String(a.character_id), `📣 You're booked! ${personName || "They"} picked you for "${c?.title}" at ${await studioName(userId)}${Number(c?.fee) ? ` — it pays ${money(Number(c.fee))}` : ""}. React the way you really would.`);
+  return true;
+}
+
+/** 💵 Pay a booked model the casting call's fee. */
+export async function payApplicant(userId: string, appId: string, personName = ""): Promise<number> {
+  await ensure();
+  const [a] = await sql()`select a.character_id, a.status, a.paid, c.fee, c.title from pica_casting_apps a join pica_castings c on c.id = a.casting_id where a.id = ${appId} and a.user_id = ${userId}`;
+  if (!a || a.status !== "booked") throw new BizError("Book her first.");
+  if (a.paid) throw new BizError("She's already been paid for this one.");
+  if (Number(a.fee) <= 0) throw new BizError("This casting call doesn't pay anything.");
+  const ch = await getCharacterFor(userId, String(a.character_id));
+  if (!ch) throw new BizError("She wasn't found.");
+  const total = await payModels(userId, [{ id: ch.id, name: ch.name }], Number(a.fee), await studioName(userId), personName);
+  await sql()`update pica_casting_apps set paid = true where id = ${appId}`;
+  return total;
+}
+
+/** Casting info for a page of posts (shown on the post). */
+export async function castingTags(postIds: string[]): Promise<Map<string, CastTag>> {
+  const out = new Map<string, CastTag>();
+  if (!postIds.length) return out;
+  await ensure();
+  const rows = await sql()`select c.post_id, c.id, c.title, c.attire, c.fee, c.boldness,
+      (select count(*)::int from pica_casting_apps a where a.casting_id = c.id and a.decision = 'yes') as signed
+    from pica_castings c where c.post_id = any(${postIds}::uuid[])`.catch(() => []);
+  for (const r of rows) out.set(String(r.post_id), { id: String(r.id), title: String(r.title), attire: String(r.attire), fee: Number(r.fee), boldness: Number(r.boldness), signed: Number(r.signed) });
+  return out;
+}

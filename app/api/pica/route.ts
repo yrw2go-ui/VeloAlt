@@ -6,6 +6,9 @@ import { availableBrains } from "../../lib/models";
 import { BRAIN_OPTIONS } from "../../lib/brainOptions";
 import { retryChoices, befriendChoices } from "../../lib/pickBrain";
 import { MediaError, mediaReady } from "../../lib/media";
+import { createCasting, castingFor, bookApplicant, payApplicant } from "../../lib/casting";
+import { BizError } from "../../lib/shootBiz";
+import { walletFor } from "../../lib/giftsDb";
 import { dmThreads, dmUnread, dmOpen, dmSend, dmSendPhoto, dmPhotoMake, dmBrain, dmMyPhotoDraft, dmMyPhoto, dmSendMine, DmError, dmDelete, dmEdit } from "../../lib/picaDm";
 import { ensurePicaDays, picaFeed, picaComments, picaLike, picaSeen, picaComment, picaPost, picaLooked, picaFollow, picaProfile, picaSave, picaSetAvatar, picaRefs, picaSavedList, picaFollowing, picaBefriend, picaCounts, picaDeletePost, picaCreateAccount, picaPictureAbout, picaRedoDraft, picaRedo, picaWithMe, picaMe, picaMeBio, picaBio, picaPersona, picaLives, picaName, picaHandle, picaCaption, picaCharacters, picaHide, accountFor, picaNew, picaNewPost, picaFromPhoto, myPhotoDraft, newFaces, picaDeleteAccount, PicaLimit, picaCommentEdit } from "../../lib/picagram";
 
@@ -279,6 +282,26 @@ export async function POST(req: NextRequest) {
         if (!allow(`pica-p:${me}`, [{ ms: 60_000, max: 3 }, { ms: 86_400_000, max: 30 }])) return bad("That's a lot of posts — try again in a bit.", 429);
         if (String(b.photo || "").trim() && !mediaReady()) return bad("Photos aren't set up yet.");
         return NextResponse.json({ id: await picaPost(me, String(b.caption || ""), String(b.photo || ""), b.useMyPhotos === true, String(b.withId || ""), UUID.test(String(b.mediaId || "")) ? String(b.mediaId) : "", /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "") });
+      }
+      // 📣 Casting calls from your agency: post one, see who signed up, book and pay.
+      case "casting.create": {
+        if (!allow(`casting:${me}`, [{ ms: 3_600_000, max: 6 }, { ms: 86_400_000, max: 20 }])) return bad("That's a lot of casting calls — try again later.", 429);
+        const [u5] = await sql()`select name from users where id = ${me}`;
+        try {
+          return NextResponse.json(await createCasting(me, { title: String(b.title || ""), attire: String(b.attire || ""), details: String(b.details || ""), fee: Number(b.fee), boldness: Number(b.boldness) }, String(u5?.name || "")));
+        } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
+      }
+      case "casting.get": {
+        const r = UUID.test(id) ? await castingFor(me, id) : null;
+        return r ? NextResponse.json({ ...r, wallet: await walletFor(me) }) : bad("That casting call wasn't found.");
+      }
+      case "casting.book":
+      case "casting.pay": {
+        const [u6] = await sql()`select name from users where id = ${me}`;
+        try {
+          if (b.action === "casting.book") return NextResponse.json({ ok: UUID.test(String(b.appId || "")) && (await bookApplicant(me, String(b.appId), String(u6?.name || ""))) });
+          return NextResponse.json({ paid: await payApplicant(me, String(b.appId || ""), String(u6?.name || "")), wallet: await walletFor(me) });
+        } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       default: return bad("Unknown action.");
     }
