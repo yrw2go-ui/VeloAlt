@@ -57,7 +57,7 @@ export async function draftPeek(userId: string, ch: Character, scene: Scene, adu
 const romanticFor = (ch: Character, adult: boolean) => adult && !!ch.romantic && allowsSuggestive(ch.traits);
 
 /** Step 2: make the picture from their (possibly edited) description, with her chosen reference pictures. */
-export async function peekAt(userId: string, ch: Character, scene: Scene | null, adult: boolean, description: string, us = false, placePhotoId = "", asOutfit = false): Promise<{ media: Media; userMsgId: string; mediaMsgId: string }> {
+export async function peekAt(userId: string, ch: Character, scene: Scene | null, adult: boolean, description: string, us = false, placePhotoId = "", asOutfit = false, outfitFull = false): Promise<{ media: Media; userMsgId: string; mediaMsgId: string }> {
   const romantic = romanticFor(ch, adult);
   const desc = scrub(description.replace(/\s+/g, " ").trim()).slice(0, 1500);
   // 📸 The two of you in it: your own photos come along as well, and the picture service is told
@@ -68,7 +68,7 @@ export async function peekAt(userId: string, ch: Character, scene: Scene | null,
   const media = await startMedia(userId, { kind: "image", with_me: true, they_asked: true, description: desc },
     { characterId: ch.id, who: ch.name, appearance: ch.appearance, refs: us ? hers.slice(0, 2) : hers, romantic, mood: mediaMood(ch.traits), offer: false, other: null, peek: true, raw: true, ...(placePhotoId ? { placePhotoId } : {}),
       ...(us ? { mine: true, people: [{ name: String(u?.name || "me"), refs: mineRefs.slice(0, 2), appearance: "" }] } : {}) });
-  if (asOutfit) await saveOutfit(userId, ch.id, scene?.id || null, desc).catch(() => {}); // 👗 the prompt becomes what she's wearing
+  if (asOutfit) await saveOutfit(userId, ch.id, scene?.id || null, desc, outfitFull).catch(() => {}); // 👗 the prompt becomes what she's wearing
   const [mine] = await sql()`insert into velo_messages (user_id, role, content, character_id, scene_id, peek) values (${userId}, 'user', ${us ? "*us*" : scene ? "*peek*" : "*ICU*"}, ${ch.id}, ${scene?.id || null}, true) returning id`;
   const [pic] = await sql()`insert into velo_messages (user_id, role, content, media_id, character_id, scene_id, peek, created_at)
     values (${userId}, 'assistant', '(peek)', ${media.id}, ${ch.id}, ${scene?.id || null}, true, now() + interval '5 milliseconds') returning id`;
