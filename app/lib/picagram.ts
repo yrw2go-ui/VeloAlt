@@ -395,7 +395,7 @@ export async function picaWithMe(userId: string) {
   return rows.map(r => ({ id: String(r.id), name: String(r.name), portrait: r.portrait ? String(r.portrait) : null, pictures: Number(r.shots) + (r.portrait ? 1 : 0) }));
 }
 
-export async function picaPost(userId: string, caption: string, photo: string, useMyPhotos: boolean, withId = "", mediaId = ""): Promise<string> {
+export async function picaPost(userId: string, caption: string, photo: string, useMyPhotos: boolean, withId = "", mediaId = "", placePhotoId = ""): Promise<string> {
   const t = await wordsFor(userId); // 🛠️ Admin → Messaging & wording
   const u = await userInfo(userId);
   const cap = scrub(caption).trim().slice(0, 2000), desc = scrub(photo).replace(/\s+/g, " ").trim().slice(0, 600);
@@ -425,7 +425,7 @@ export async function picaPost(userId: string, caption: string, photo: string, u
     // reference picture is who, and then your words, straight through to the picture service.
     media = await startMedia(userId, { kind: "image", with_me: true, they_asked: true, description: desc },
       { characterId: null, who: u.name, appearance: u.look, refs, romantic: u.adult, offer: false, other: null,
-        ...(other ? { people: [other] } : {}), pica: true, raw: true });
+        ...(other ? { people: [other] } : {}), pica: true, raw: true, ...(placePhotoId ? { placePhotoId } : {}) });
   }
   const now = Date.now();
   const [post] = await sql()`insert into pica_posts (user_id, author_id, kind, caption, photo, media_id, likes_target, seen_at) values (${userId}, null, ${media ? "image" : "text"}, ${cap}, ${media ? desc : ""}, ${media?.id || null}, ${rand(10, 300)}, now()) returning id`;

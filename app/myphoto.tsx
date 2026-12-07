@@ -5,7 +5,7 @@ import { useBack } from "./lib/back";
 import { PlacePhotoPick } from "./placepick";
 
 /** Say what you want a photo of: have it written for you, or write it yourself. */
-export function MyPhotoSheet({ title, draft, onMake, onClose }: { title: string; draft: (about: string) => Promise<string>; onMake: (d: string, placePhotoId?: string) => Promise<void>; onClose: () => void }) {
+export function MyPhotoSheet({ title, draft, onMake, onClose, withPlace }: { title: string; draft: (about: string) => Promise<string>; onMake: (d: string, placePhotoId?: string) => Promise<void>; onClose: () => void; withPlace?: boolean }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [about, setAbout] = useState("");
   const [desc, setDesc] = useState("");
@@ -37,7 +37,7 @@ export function MyPhotoSheet({ title, draft, onMake, onClose }: { title: string;
             type the photo you want here — it was only ever shown after the AI had written one,
             so writing your own from scratch wasn't possible. */}
         <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={4} maxLength={1500} aria-label="Photo description" placeholder="…or write the photo yourself: what's in it, where, what you're wearing" data-testid="my-photo-desc" style={{ resize: "vertical" }} />
-        <PlacePhotoPick value={place} onChange={setPlace} />
+        {withPlace && <PlacePhotoPick value={place} onChange={setPlace} />}
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
         <button className="btn" onClick={make} disabled={busy || desc.trim().length < 5} data-testid="my-photo-go">{busy ? "Making it…" : "📸 Make this photo"}</button>
       </div>

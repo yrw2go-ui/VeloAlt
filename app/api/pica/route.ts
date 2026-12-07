@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
         if (!UUID.test(id)) return bad("Unknown account.");
         if (!mediaReady()) return bad("Photos aren't set up yet.");
         if (!allow(`pica-dm:${me}`, [{ ms: 60_000, max: 15 }, { ms: 86_400_000, max: 600 }])) return bad("Slow down a little — try again in a bit.", 429);
-        return NextResponse.json(await dmMyPhoto(me, id, String(b.description || "")));
+        return NextResponse.json(await dmMyPhoto(me, id, String(b.description || ""), /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : ""));
       }
       // ✏️ Reword one of the written messages in a thread (double-tap it). Pictures stay as they are.
       case "dm.edit": {
@@ -278,7 +278,7 @@ export async function POST(req: NextRequest) {
       case "post": {
         if (!allow(`pica-p:${me}`, [{ ms: 60_000, max: 3 }, { ms: 86_400_000, max: 30 }])) return bad("That's a lot of posts — try again in a bit.", 429);
         if (String(b.photo || "").trim() && !mediaReady()) return bad("Photos aren't set up yet.");
-        return NextResponse.json({ id: await picaPost(me, String(b.caption || ""), String(b.photo || ""), b.useMyPhotos === true, String(b.withId || ""), UUID.test(String(b.mediaId || "")) ? String(b.mediaId) : "") });
+        return NextResponse.json({ id: await picaPost(me, String(b.caption || ""), String(b.photo || ""), b.useMyPhotos === true, String(b.withId || ""), UUID.test(String(b.mediaId || "")) ? String(b.mediaId) : "", /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "") });
       }
       default: return bad("Unknown action.");
     }
