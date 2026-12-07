@@ -352,7 +352,7 @@ export async function draftGroupPhoto(userId: string, g: Group, ids: string[], w
 WHO IS IN IT (nobody else):\n${who}
 ${whereThey(g, chars, personName)}
 ${chars.length && chars.every(c => c.explicit_ok) && romantic ? "Nudity is fine when it fits." : romantic ? "Full nudity; explicit graphic nudity and sex is ok." : "Family-friendly, mostly clothed but suggestive is ok."}
-${studio ? POSING + "\n" : ""}Two or three sentences, under 380 characters: where it is, what they're wearing, what they're doing, the light. No names of real people, no brands. Write only the description.`,
+${studio ? POSING + "\nThis is a GROUP modeling shot: every person listed above must appear BY NAME in the description, each with her own pose and expression, and say how the whole group is arranged together — who is at the front, centre and sides, staggered heights (one seated or leaning, others standing), who touches or leans on whom, overlapping shoulders and hands, where each is looking — the way a photographer would pose a group for a magazine shoot.\n" : ""}Two or three sentences, under 380 characters: where it is, what they're wearing, what they're doing, the light. No names of real people, no brands. Write only the description.`,
     `${about.trim() ? `WHAT THEY ASKED FOR: ${scrub(about).replace(/\s+/g, " ").slice(0, 300)}\n\n` : ""}THE CHAT SO FAR:\n${talk}`, 500).catch(() => "");
   const desc = scrub(raw.replace(/^```(json)?|```$/g, "").replace(/\s+/g, " ").trim()).slice(0, 1500);
   if (!desc) throw new GroupError("Couldn't write one just now — write it yourself, or try again.");
