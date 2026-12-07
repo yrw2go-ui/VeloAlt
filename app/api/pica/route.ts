@@ -9,6 +9,7 @@ import { MediaError, mediaReady } from "../../lib/media";
 import { createCasting, castingFor, bookApplicant, payApplicant } from "../../lib/casting";
 import { BizError, postShoot, studioName } from "../../lib/shootBiz";
 import { getCharacterFor } from "../../lib/characters";
+import { askToPost, pictureOf } from "../../lib/proConsent";
 import { walletFor } from "../../lib/giftsDb";
 import { dmPlans, addDmPlan, setDmPlan, PlanError } from "../../lib/picaPlans";
 import { dmThreads, dmUnread, dmOpen, dmSend, dmSendPhoto, dmPhotoMake, dmBrain, dmMyPhotoDraft, dmMyPhoto, dmSendMine, DmError, dmDelete, dmEdit } from "../../lib/picaDm";
@@ -318,20 +319,19 @@ export async function POST(req: NextRequest) {
         const models = (await Promise.all(ids.map((x: string) => getCharacterFor(me, x).catch(() => null)))).filter((c): c is NonNullable<typeof c> => !!c).map(c => ({ id: c.id, name: c.name }));
         const [u] = await sql()`select name from users where id = ${me}`;
         try {
+          // 🙋 Everyone in the picture has to be picked (or you say nobody else is in it) — and they're asked first.
+          const pic = await pictureOf(me, String(b.mediaId || ""));
+          if (!pic.shoot && !models.length && !b.nobody) return bad("Pick everyone who's in the picture — or tick that nobody else is in it.");
+          if (!pic.shoot && pic.characterId && !models.some(m => m.id === pic.characterId)) {
+            const [who] = await sql()`select name from chat_characters where id = ${pic.characterId}`;
+            return bad(`This picture is of ${who?.name || "someone"} — pick ${who ? "her" : "them"} in the list so ${who ? "she's" : "they're"} asked first.`);
+          }
+          const studio = String(b.studio || "").trim() || await studioName(me);
+          const fee0 = Math.max(0, Math.round(Number(b.fee) || 0));
+          const verdicts = pic.shoot ? models.map(m => ({ id: m.id, name: m.name, ok: true, line: "" })) : await askToPost(me, models.map(m => m.id), { mediaId: String(b.mediaId), description: pic.description, studio, fee: fee0, personName: String(u?.name || "") });
+          if (verdicts.some(v => !v.ok)) return NextResponse.json({ posted: false, answers: verdicts });
           const r = await postShoot(me, { mediaId: String(b.mediaId || ""), caption: String(b.caption || ""), studio: String(b.studio || ""), models, fee: Math.max(0, Math.round(Number(b.fee) || 0)), personName: String(u?.name || "") });
-          return NextResponse.json({ ...r, wallet: await walletFor(me) });
-        } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
-      }
-      // 🏢 Post any picture from your gallery as professional work from your agency (days after the shoot is fine).
-      case "pro.state": return NextResponse.json({ studio: await studioName(me), wallet: await walletFor(me) });
-      case "pro.post": {
-        if (!allow(`pica-pro:${me}`, [{ ms: 60_000, max: 6 }, { ms: 86_400_000, max: 100 }])) return bad("Slow down a little — try again in a bit.", 429);
-        const ids = (Array.isArray(b.modelIds) ? b.modelIds.map(String) : [] as string[]).filter((x: string) => UUID.test(x)).slice(0, 8);
-        const models = (await Promise.all(ids.map((x: string) => getCharacterFor(me, x).catch(() => null)))).filter((c): c is NonNullable<typeof c> => !!c).map(c => ({ id: c.id, name: c.name }));
-        const [u] = await sql()`select name from users where id = ${me}`;
-        try {
-          const r = await postShoot(me, { mediaId: String(b.mediaId || ""), caption: String(b.caption || ""), studio: String(b.studio || ""), models, fee: Math.max(0, Math.round(Number(b.fee) || 0)), personName: String(u?.name || "") });
-          return NextResponse.json({ ...r, wallet: await walletFor(me) });
+          return NextResponse.json({ posted: true, ...r, answers: verdicts, wallet: await walletFor(me) });
         } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       // 📣 Casting calls from your agency: post one, see who signed up, book and pay.
