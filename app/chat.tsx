@@ -486,7 +486,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   // 😮 React to one of her messages (tap it). Tap the same one again to take it back.
   // 📸 She said a photo/video was coming but it never showed up: a button to make her actually send it.
   const lastReal = [...(msgs || [])].reverse().find(m => !m.draft && !(m.peek && !m.media));
-  const pendingPic = !!character && !busy && !!lastReal && lastReal.role === "assistant" && !lastReal.media
+  const pendingPic = !busy && !!lastReal && lastReal.role === "assistant" && !lastReal.media
     // 📣 The same words the server uses to spot a claim, so the button shows whenever she says
     // one went out — "here's a sneaky peek…" counts too.
     && claimsMedia(lastReal.content);
