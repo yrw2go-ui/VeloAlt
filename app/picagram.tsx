@@ -353,6 +353,12 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
   // 🖼️ A picture that's already made: from the gallery, or uploaded from the phone.
   const [place, setPlace] = useState(""); // 📍 an exact location photo as a reference
   const [pic, setPic] = useState<{ mediaId: string; url: string } | null>(null);
+  // 🏢 Post this picture as professional work from your agency — any time, not just right after the shoot.
+  const [pro, setPro] = useState(false);
+  const [studioN, setStudioN] = useState("");
+  const [proWho, setProWho] = useState<string[]>([]);
+  const [fee, setFee] = useState("");
+  useEffect(() => { if (pro && !studioN) api<{ studio: string }>("/api/pica", { action: "pro.state" }).then(r => setStudioN(r.studio)).catch(() => {}); }, [pro]); // eslint-disable-line react-hooks/exhaustive-deps
   const [gal, setGal] = useState(false);
   const [upBusy, setUpBusy] = useState(false);
   const upRef = useRef<HTMLInputElement>(null);
@@ -365,7 +371,9 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
   };
   const post = async () => {
     setBusy(true); setErr("");
-    try { await api("/api/pica", { action: "post", caption: hideSecrets(caption).text, photo: pic ? "" : hideSecrets(photo).text, mediaId: pic?.mediaId || "", ...(place && !pic ? { placePhotoId: place } : {}), useMyPhotos: mine, drafted, withId: who }); onPosted(); }
+    try {
+      if (pro && pic) { await api("/api/pica", { action: "pro.post", mediaId: pic.mediaId, caption: hideSecrets(caption).text, studio: studioN, modelIds: proWho, fee: Number(fee) || 0 }); onPosted(); return; }
+      await api("/api/pica", { action: "post", caption: hideSecrets(caption).text, photo: pic ? "" : hideSecrets(photo).text, mediaId: pic?.mediaId || "", ...(place && !pic ? { placePhotoId: place } : {}), useMyPhotos: mine, drafted, withId: who }); onPosted(); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't post."); setBusy(false); }
   };
   return (
@@ -387,6 +395,27 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={pic.url} alt="Picture for this post" data-testid="post-pic" style={{ width: 84, height: 84, objectFit: "cover", borderRadius: 10 }} />
             <button type="button" className="ghost" onClick={() => setPic(null)} data-testid="post-pic-remove">✕ Remove</button>
+          </div>
+        )}
+        {pic && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <label className="row" style={{ gap: 10, fontSize: 13 }}>
+              <input type="checkbox" checked={pro} onChange={e => setPro(e.target.checked)} data-testid="post-pro" style={{ width: 20, height: 20, flexShrink: 0 }} />
+              <span>📸 Post as professional work <span className="muted">(from your modeling studio, with the models credited)</span></span>
+            </label>
+            {pro && (
+              <>
+                <input value={studioN} onChange={e => setStudioN(e.target.value)} maxLength={60} data-testid="post-pro-studio" placeholder="Studio name" aria-label="Studio name" style={{ borderRadius: 12 }} />
+                {people.length > 0 && <div style={{ fontSize: 13, fontWeight: 700 }}>Models in it
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 6 }}>
+                    {people.map(p => <label key={p.id} className="row" style={{ gap: 6, fontSize: 13, fontWeight: 600 }}><input type="checkbox" checked={proWho.includes(p.id)} onChange={() => setProWho(w => (w.includes(p.id) ? w.filter(x => x !== p.id) : [...w, p.id]))} style={{ width: 18, height: 18 }} data-testid={`post-pro-${p.name}`} /> {p.name}</label>)}
+                  </div>
+                </div>}
+                <label style={{ fontSize: 13, fontWeight: 700 }}>💵 Pay each model <span className="muted" style={{ fontWeight: 500 }}>· optional</span>
+                  <input value={fee} onChange={e => setFee(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" data-testid="post-pro-fee" placeholder="0" aria-label="Fee per model" style={{ marginTop: 4, display: "block", width: 120, borderRadius: 12 }} />
+                </label>
+              </>
+            )}
           </div>
         )}
         {!pic && <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
