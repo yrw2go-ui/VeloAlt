@@ -358,6 +358,8 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
   const [studioN, setStudioN] = useState("");
   const [proWho, setProWho] = useState<string[]>([]);
   const [fee, setFee] = useState("");
+  const [nobody, setNobody] = useState(false);
+  const [answers, setAnswers] = useState<{ id: string; name: string; ok: boolean; line: string }[]>([]);
   useEffect(() => { if (pro && !studioN) api<{ studio: string }>("/api/pica", { action: "pro.state" }).then(r => setStudioN(r.studio)).catch(() => {}); }, [pro]); // eslint-disable-line react-hooks/exhaustive-deps
   const [gal, setGal] = useState(false);
   const [upBusy, setUpBusy] = useState(false);
@@ -372,7 +374,12 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
   const post = async () => {
     setBusy(true); setErr("");
     try {
-      if (pro && pic) { await api("/api/pica", { action: "pro.post", mediaId: pic.mediaId, caption: hideSecrets(caption).text, studio: studioN, modelIds: proWho, fee: Number(fee) || 0 }); onPosted(); return; }
+      if (pro && pic) {
+        const r = await api<{ posted: boolean; answers: { id: string; name: string; ok: boolean; line: string }[] }>("/api/pica", { action: "pro.post", mediaId: pic.mediaId, caption: hideSecrets(caption).text, studio: studioN, modelIds: proWho, nobody, fee: Number(fee) || 0 });
+        setAnswers(r.answers);
+        if (r.posted) { onPosted(); return; }
+        setBusy(false); return; // somebody said no: nothing went up, and you see what they said
+      }
       await api("/api/pica", { action: "post", caption: hideSecrets(caption).text, photo: pic ? "" : hideSecrets(photo).text, mediaId: pic?.mediaId || "", ...(place && !pic ? { placePhotoId: place } : {}), useMyPhotos: mine, drafted, withId: who }); onPosted(); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't post."); setBusy(false); }
   };
@@ -411,6 +418,11 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
                     {people.map(p => <label key={p.id} className="row" style={{ gap: 6, fontSize: 13, fontWeight: 600 }}><input type="checkbox" checked={proWho.includes(p.id)} onChange={() => setProWho(w => (w.includes(p.id) ? w.filter(x => x !== p.id) : [...w, p.id]))} style={{ width: 18, height: 18 }} data-testid={`post-pro-${p.name}`} /> {p.name}</label>)}
                   </div>
                 </div>}
+                <label className="row" style={{ gap: 8, fontSize: 13 }}>
+                  <input type="checkbox" checked={nobody} onChange={e => setNobody(e.target.checked)} data-testid="post-pro-nobody" style={{ width: 18, height: 18 }} /> Nobody else is in this picture
+                </label>
+                <div className="muted" style={{ fontSize: 12 }}>Everyone in it is asked first, and they decide. It only goes up if they all say yes.</div>
+                {answers.filter(a => !a.ok).map(a => <div key={a.id} data-testid="post-pro-no" style={{ fontSize: 13 }}>🚫 <b>{a.name}</b>: &ldquo;{a.line}&rdquo;</div>)}
                 <label style={{ fontSize: 13, fontWeight: 700 }}>💵 Pay each model <span className="muted" style={{ fontWeight: 500 }}>· optional</span>
                   <input value={fee} onChange={e => setFee(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" data-testid="post-pro-fee" placeholder="0" aria-label="Fee per model" style={{ marginTop: 4, display: "block", width: 120, borderRadius: 12 }} />
                 </label>

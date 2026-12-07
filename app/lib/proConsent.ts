@@ -13,10 +13,12 @@ export type Verdict = { id: string; name: string; ok: boolean; line: string };
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 /** Who this picture was made of, as far as we know — so nobody in it is skipped. */
-export async function pictureOf(userId: string, mediaId: string): Promise<{ description: string; characterId: string | null }> {
+export async function pictureOf(userId: string, mediaId: string): Promise<{ description: string; characterId: string | null; shoot: boolean }> {
   const [m] = await sql()`select description, prompt, character_id from velo_media where id = ${mediaId} and user_id = ${userId} and status = 'done' and kind = 'image'`.catch(() => []);
   if (!m) throw new BizError("That picture isn't available.");
-  return { description: scrub(String(m.description || m.prompt || "")).replace(/\s+/g, " ").trim().slice(0, 400), characterId: m.character_id ? String(m.character_id) : null };
+  // 📸 A shot from one of your own photo shoots: everyone in it was there and already agreed, so nobody is asked again.
+  const [sh] = await sql()`select 1 as x from chat_studio_shots where user_id = ${userId} and media_id = ${mediaId} limit 1`.catch(() => []);
+  return { description: scrub(String(m.description || m.prompt || "")).replace(/\s+/g, " ").trim().slice(0, 400), characterId: m.character_id ? String(m.character_id) : null, shoot: !!sh };
 }
 
 const say = (userId: string, characterId: string, role: "user" | "assistant", content: string) =>
