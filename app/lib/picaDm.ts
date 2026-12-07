@@ -100,7 +100,7 @@ export async function dmOpen(userId: string, accountId: string) {
 
 async function sendPhotoOf(userId: string, a: Record<string, unknown>, description: string, adult: boolean, raw = false): Promise<Media> {
   return startMedia(userId, { kind: "image", with_me: true, they_asked: true, description },
-    { characterId: null, who: String(a.name), appearance: String(a.look || ""), refs: await refsOf(a), romantic: adult, offer: false, other: null, pica: true, ...(raw ? { raw: true } : {}) });
+    { characterId: a.character_id ? String(a.character_id) : null, who: String(a.name), appearance: String(a.look || ""), refs: await refsOf(a), romantic: adult, offer: false, other: null, pica: true, ...(raw ? { raw: true } : {}) });
 }
 async function addDm(userId: string, accountId: string, role: "user" | "assistant", content: string, mediaId: string | null = null, delayMs = 0): Promise<Dm> {
   const [r] = await sql()`insert into pica_dms (user_id, account_id, role, content, media_id, created_at, read_at)
