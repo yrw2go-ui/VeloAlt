@@ -574,7 +574,7 @@ export async function POST(req: NextRequest) {
           if (b.action === "scene.peek.draft") return NextResponse.json({ description: await draftPeek(me, ch, cur, !!u?.adult_confirmed_at, writerBrain(b.writer, ch.brain), b.us === true) });
           const description = String(b.description || "").trim();
           if (description.length < 10) return bad("Describe the moment in a few words first.");
-          const p = await peekAt(me, ch, cur, !!u?.adult_confirmed_at, description, b.us === true);
+          const p = await peekAt(me, ch, cur, !!u?.adult_confirmed_at, description, b.us === true, /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "");
           if (p.media.status === "failed") return bad("The picture service wouldn't make that one — try changing the description.");
           return NextResponse.json(p);
         } catch (e) {
@@ -619,7 +619,7 @@ export async function POST(req: NextRequest) {
             const lines = recent.reverse().map(r => `${r.role === "assistant" ? ch.name : "Them"}: ${String(r.content || "").replace(/\s+/g, " ").slice(0, 300)}`).join("\n");
             return NextResponse.json({ description: await myPhotoDraft(me, String(b.about || ""), `a text to ${ch.name}. Recent messages:\n${lines}`) });
           }
-          const media = await myPhotoMake(me, String(b.description || ""));
+          const media = await myPhotoMake(me, String(b.description || ""), /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "");
           if (media.status === "failed") return bad("The picture service wouldn't make that one — try changing the description.");
           return NextResponse.json({ media });
         } catch (e) {
@@ -707,6 +707,7 @@ export async function POST(req: NextRequest) {
       // 📸 The picture they asked her for: they've seen the prompt (and maybe changed it), so it
       // goes to the picture service exactly as it stands, like a peek.
       case "photo.make": {
+        const placePhotoId = /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "";
         const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
         if (b.characterId && !ch) return bad("That character wasn't found.");
         const text = scrub(String(b.description || "")).replace(/\s+/g, " ").trim().slice(0, 1500);
@@ -725,7 +726,7 @@ export async function POST(req: NextRequest) {
           other = who;
         }
         const media = await startMedia(me, { kind: b.kind === "video" ? "video" : "image", with_me: b.with_me !== false, they_asked: true, description: text, same_moment: b.same_moment === true },
-          { characterId: ch?.id || null, who: ch?.name || "Velo", appearance: ch?.appearance || "", refs: ch ? await referenceUrls(ch) : [], romantic: adult && !!ch?.romantic && allowsSuggestive(ch?.traits), mood: ch ? mediaMood(ch.traits) : "", offer: false, other, raw: true });
+          { characterId: ch?.id || null, who: ch?.name || "Velo", appearance: ch?.appearance || "", refs: ch ? await referenceUrls(ch) : [], romantic: adult && !!ch?.romantic && allowsSuggestive(ch?.traits), mood: ch ? mediaMood(ch.traits) : "", offer: false, other, raw: true, ...(placePhotoId ? { placePhotoId } : {}) });
         const sc = ch ? await activeScene(me, ch.id).catch(() => null) : null;
         const [row] = await db`insert into velo_messages (user_id, role, content, media_id, character_id, scene_id) values (${me}, 'assistant', ${mediaNote(media.kind, media.status, media.description, null, media.subject)}, ${media.id}, ${ch?.id || null}, ${sc?.id || null}) returning id`;
         return NextResponse.json({ media, messageId: String(row.id) });
@@ -797,7 +798,7 @@ export async function POST(req: NextRequest) {
           if (b.action === "icu.draft") return NextResponse.json({ description: await draftIcu(me, ch, !!u?.adult_confirmed_at, writerBrain(b.writer, ch.brain), b.us === true) });
           const description = String(b.description || "").trim();
           if (description.length < 10) return bad("Describe what you see in a few words first.");
-          const p = await peekAt(me, ch, null, !!u?.adult_confirmed_at, description, b.us === true);
+          const p = await peekAt(me, ch, null, !!u?.adult_confirmed_at, description, b.us === true, /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "");
           if (p.media.status === "failed") return bad("The picture service wouldn't make that one — try changing the description.");
           return NextResponse.json(p);
         } catch (e) {

@@ -1382,10 +1382,10 @@ export async function myPhotoDraft(userId: string, about: string, context: strin
   return text.slice(0, 380) || `${about || "A photo of me"}${look ? ` — ${look.slice(0, 160)}` : ""}, natural light, candid`;
 }
 /** 📸 Step 2: exactly that description, straight to the picture service, with your photos as reference. */
-export async function myPhotoMake(userId: string, description: string): Promise<Media> {
+export async function myPhotoMake(userId: string, description: string, placePhotoId = ""): Promise<Media> {
   const u = await userInfo(userId);
   const desc = scrub(description.replace(/\s+/g, " ").trim()).slice(0, 1500);
   if (desc.length < 5) throw new PicaLimit("Describe the photo in a few words first.");
   return startMedia(userId, { kind: "image", with_me: true, they_asked: true, description: desc },
-    { characterId: null, who: u.name, appearance: u.look, refs: await myRefs(userId), romantic: u.adult, offer: false, other: null, pica: true, raw: true });
+    { characterId: null, who: u.name, appearance: u.look, refs: await myRefs(userId), romantic: u.adult, offer: false, other: null, pica: true, raw: true, ...(placePhotoId ? { placePhotoId } : {}) });
 }
