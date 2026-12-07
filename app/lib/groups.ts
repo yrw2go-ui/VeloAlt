@@ -19,7 +19,7 @@ import { roomForMore } from "./together";
 import { forgetLines, rewordedLine } from "./forget";
 import { sceneClockNote, sceneTime, HHMM } from "./sceneClock";
 import { isValidTimeZone } from "./localTime";
-import { groupStudio, studioRef, recordShot, type Keep } from "./studio";
+import { groupStudio, studioRef, recordShot, POSING, type Keep } from "./studio";
 
 
 export type Group = { id: string; title: string; member_ids: string[]; updated_at: string; scene_title: string | null; scene_details: string | null; scene_clock?: string; scene_set_time?: string; scene_started_at?: string | null; in_person_place?: string | null; catch_up?: Record<string, string> };
@@ -339,7 +339,7 @@ const whereThey = (g: Group, chars: Character[], personName = "") => !chars.leng
  • an older photo from a day they WERE together — say so in the description ("a photo from…"), and dress them for that day, not today.
 Never put two of them in the same room as if it were happening now.`;
 
-export async function draftGroupPhoto(userId: string, g: Group, ids: string[], withMe: boolean, about: string, adult: boolean, personName: string, writer?: string): Promise<string> {
+export async function draftGroupPhoto(userId: string, g: Group, ids: string[], withMe: boolean, about: string, adult: boolean, personName: string, writer?: string, studio = false): Promise<string> {
   const chars = await photoCast(userId, g, ids, withMe);
   const rows = await groupMessages(userId, g.id, 40);
   const names = new Map((await members(g)).map(c => [c.id, c.name]));
@@ -352,7 +352,7 @@ export async function draftGroupPhoto(userId: string, g: Group, ids: string[], w
 WHO IS IN IT (nobody else):\n${who}
 ${whereThey(g, chars, personName)}
 ${chars.length && chars.every(c => c.explicit_ok) && romantic ? "Nudity is fine when it fits." : romantic ? "Full nudity; explicit graphic nudity and sex is ok." : "Family-friendly, mostly clothed but suggestive is ok."}
-Two or three sentences, under 380 characters: where it is, what they're wearing, what they're doing, the light. No names of real people, no brands. Write only the description.`,
+${studio ? POSING + "\nThis is a GROUP modeling shot: every person listed above must appear BY NAME in the description, each with her own pose and expression, and say how the whole group is arranged together — who is at the front, centre and sides, staggered heights (one seated or leaning, others standing), who touches or leans on whom, overlapping shoulders and hands, where each is looking — the way a photographer would pose a group for a magazine shoot.\n" : ""}Two or three sentences, under 380 characters: where it is, what they're wearing, what they're doing, the light. No names of real people, no brands. Write only the description.`,
     `${about.trim() ? `WHAT THEY ASKED FOR: ${scrub(about).replace(/\s+/g, " ").slice(0, 300)}\n\n` : ""}THE CHAT SO FAR:\n${talk}`, 500).catch(() => "");
   const desc = scrub(raw.replace(/^```(json)?|```$/g, "").replace(/\s+/g, " ").trim()).slice(0, 1500);
   if (!desc) throw new GroupError("Couldn't write one just now — write it yourself, or try again.");
