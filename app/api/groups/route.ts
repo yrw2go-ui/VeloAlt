@@ -113,6 +113,16 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ plan, ...(await sendToGroup(c, g, say, b.timeZone, name)) });
         } catch (e) { if (e instanceof PlanError) return bad(e.message); throw e; }
       }
+      // ▶ The day has come: everyone meets up in person, and the plan is done.
+      case "plan.start": {
+        const [p] = await sql()`select id, title, details from chat_group_plans where id = ${String(b.planId || "")} and user_id = ${c.userId} and group_id = ${g.id} and status = 'planned' and kind = 'person' and day <= ${String(b.today || "")}::date`.catch(() => []);
+        if (!p) return bad("That plan can't be started yet.");
+        if (!allow(`groups:${c.userId}`, [{ ms: 60_000, max: 5 }, { ms: 86_400_000, max: 50 }])) return bad("That's a lot — try again in a bit.", 429);
+        for (const cid of g.member_ids) { const gone = await awayFor(c.userId, cid); if (gone) { const [ch] = await sql()`select name from chat_characters where id = ${cid}`; return bad(awayText(String(ch?.name || "They"), gone)); } }
+        const group = await bringTogether(c.userId, g.member_ids[0], g.member_ids.slice(1), String(p.details || p.title), name);
+        await setGroupPlan(c.userId, String(p.id), "done");
+        return NextResponse.json({ group });
+      }
       case "plan.set": return (await setGroupPlan(c.userId, String(b.planId || ""), b.status === "done" ? "done" : "skipped")) ? NextResponse.json({ ok: true }) : bad("That plan wasn't found.");
       case "inperson.end": return NextResponse.json({ marker: await endGroupInPerson(c.userId, g) });
       // 📸 A photo in the group: who's in it (three faces at most, counting you), then the
