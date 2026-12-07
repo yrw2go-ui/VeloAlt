@@ -57,7 +57,9 @@ async function checkIn(u: { id: string; email: string; name: string | null; time
   const history = (await sql()`select role, content from velo_messages where user_id = ${u.id} and character_id is not distinct from ${cid} and not peek
     order by created_at desc limit 20`).reverse().map(r => ({ role: r.role === "assistant" ? "assistant" as const : "user" as const, content: String(r.content) }));
   const r = await askVelo({ userId: u.id, email: u.email }, { mode: "checkin", messages: history, timeZone: tz, name: u.name || "", character });
-  const text = r.reply.replace(/\s+/g, " ").trim().slice(0, 500);
+  // 📸 A text she starts with has no picture box behind it, so a camera tacked on the end (learned from her
+  // earlier replies) only promises one that never comes. A photo that really goes with it is sent below.
+  const text = r.reply.replace(/\s+/g, " ").replace(/(\s*📸\uFE0F?)+\s*$/u, "").trim().slice(0, 500);
   if (!text || /lost my train of thought/i.test(text)) return false;
 
   await sql()`insert into velo_messages (user_id, role, content, character_id) values (${u.id}, 'assistant', ${text}, ${cid})`;
