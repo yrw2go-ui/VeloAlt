@@ -7,7 +7,8 @@ import { BRAIN_OPTIONS } from "../../lib/brainOptions";
 import { retryChoices, befriendChoices } from "../../lib/pickBrain";
 import { MediaError, mediaReady } from "../../lib/media";
 import { createCasting, castingFor, bookApplicant, payApplicant } from "../../lib/casting";
-import { BizError } from "../../lib/shootBiz";
+import { BizError, postShoot, studioName } from "../../lib/shootBiz";
+import { getCharacterFor } from "../../lib/characters";
 import { walletFor } from "../../lib/giftsDb";
 import { dmPlans, addDmPlan, setDmPlan, PlanError } from "../../lib/picaPlans";
 import { dmThreads, dmUnread, dmOpen, dmSend, dmSendPhoto, dmPhotoMake, dmBrain, dmMyPhotoDraft, dmMyPhoto, dmSendMine, DmError, dmDelete, dmEdit } from "../../lib/picaDm";
@@ -308,6 +309,30 @@ export async function POST(req: NextRequest) {
         if (!allow(`pica-p:${me}`, [{ ms: 60_000, max: 3 }, { ms: 86_400_000, max: 30 }])) return bad("That's a lot of posts — try again in a bit.", 429);
         if (String(b.photo || "").trim() && !mediaReady()) return bad("Photos aren't set up yet.");
         return NextResponse.json({ id: await picaPost(me, String(b.caption || ""), String(b.photo || ""), b.useMyPhotos === true, String(b.withId || ""), UUID.test(String(b.mediaId || "")) ? String(b.mediaId) : "", /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "") });
+      }
+      // 🏢 Post any picture from your gallery as professional work from your agency (days after the shoot is fine).
+      case "pro.state": return NextResponse.json({ studio: await studioName(me), wallet: await walletFor(me) });
+      case "pro.post": {
+        if (!allow(`pica-pro:${me}`, [{ ms: 60_000, max: 6 }, { ms: 86_400_000, max: 100 }])) return bad("Slow down a little — try again in a bit.", 429);
+        const ids = (Array.isArray(b.modelIds) ? b.modelIds.map(String) : [] as string[]).filter((x: string) => UUID.test(x)).slice(0, 8);
+        const models = (await Promise.all(ids.map((x: string) => getCharacterFor(me, x).catch(() => null)))).filter((c): c is NonNullable<typeof c> => !!c).map(c => ({ id: c.id, name: c.name }));
+        const [u] = await sql()`select name from users where id = ${me}`;
+        try {
+          const r = await postShoot(me, { mediaId: String(b.mediaId || ""), caption: String(b.caption || ""), studio: String(b.studio || ""), models, fee: Math.max(0, Math.round(Number(b.fee) || 0)), personName: String(u?.name || "") });
+          return NextResponse.json({ ...r, wallet: await walletFor(me) });
+        } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
+      }
+      // 🏢 Post any picture from your gallery as professional work from your agency (days after the shoot is fine).
+      case "pro.state": return NextResponse.json({ studio: await studioName(me), wallet: await walletFor(me) });
+      case "pro.post": {
+        if (!allow(`pica-pro:${me}`, [{ ms: 60_000, max: 6 }, { ms: 86_400_000, max: 100 }])) return bad("Slow down a little — try again in a bit.", 429);
+        const ids = (Array.isArray(b.modelIds) ? b.modelIds.map(String) : [] as string[]).filter((x: string) => UUID.test(x)).slice(0, 8);
+        const models = (await Promise.all(ids.map((x: string) => getCharacterFor(me, x).catch(() => null)))).filter((c): c is NonNullable<typeof c> => !!c).map(c => ({ id: c.id, name: c.name }));
+        const [u] = await sql()`select name from users where id = ${me}`;
+        try {
+          const r = await postShoot(me, { mediaId: String(b.mediaId || ""), caption: String(b.caption || ""), studio: String(b.studio || ""), models, fee: Math.max(0, Math.round(Number(b.fee) || 0)), personName: String(u?.name || "") });
+          return NextResponse.json({ ...r, wallet: await walletFor(me) });
+        } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       // 📣 Casting calls from your agency: post one, see who signed up, book and pay.
       case "casting.create": {
