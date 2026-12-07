@@ -58,6 +58,7 @@ import { swapIn } from "./redo";
 import { allowsSuggestive, mediaMood, cleanTraits, DEFAULT_TRAITS, TRAITS } from "./traits";
 import { isValidTimeZone, localDate, zonedParts, zonedToUtc } from "./localTime";
 import { randomComments, quickComment, type CommentExtra } from "./picaComments";
+import { proTags } from "./shootBiz";
 
 /** ✍️ The comment lines you added yourself in Settings → Admin, by group. jsonb comes back as an
  *  object from one driver and a string from another, so either shape is accepted. */
@@ -255,7 +256,7 @@ const ramp = (target: number, at: string, id = "") => {
 };
 /** Named likers show up once their moment has come. */
 const likersNow = (names: string[], secs: number[], at: string) => { const age = (Date.now() - Date.parse(at)) / 1000; return names.filter((_, i) => (secs[i] ?? 0) <= age); };
-export type PicaPost = { id: string; saved: boolean; author: { id: string | null; name: string; portrait: string | null; away: string | null; account?: { id: string; handle: string; followed: boolean } }; kind: "image" | "text"; caption: string; media: Media | null; likes: number; liked: boolean; liked_by: string[]; comments: number; preview: PicaComment[]; created_at: string };
+export type PicaPost = { id: string; saved: boolean; author: { id: string | null; name: string; portrait: string | null; away: string | null; account?: { id: string; handle: string; followed: boolean } }; kind: "image" | "text"; caption: string; media: Media | null; likes: number; liked: boolean; liked_by: string[]; comments: number; preview: PicaComment[]; created_at: string; pro?: { studio: string; models: string[]; paid: number } };
 export type PicaComment = { id: string; who: string; me: boolean; known: boolean; text: string; created_at: string };
 
 export async function picaFeed(userId: string, before: string | null, limit = 6, after: string | null = null): Promise<PicaPost[]> {
@@ -283,7 +284,9 @@ export async function picaFeed(userId: string, before: string | null, limit = 6,
   }
   const ids = rows.map(r => String(r.id));
   const cm = ids.length ? await commentsFor(userId, ids, name, 3) : new Map<string, PicaComment[]>();
+  const pro = await proTags(ids).catch(() => new Map<string, { studio: string; models: string[]; paid: number }>());
   return rows.map(r => ({
+    pro: pro.get(String(r.id)),
     id: String(r.id), kind: r.kind, caption: String(r.caption || ""), created_at: String(r.at),
     author: r.acc_id && !r.author_id
       ? { id: null, name: String(r.acc_name), portrait: r.acc_avatar ? String(r.acc_avatar) : null, away: null, account: { id: String(r.acc_id), handle: String(r.acc_handle), followed: !!r.acc_followed } }

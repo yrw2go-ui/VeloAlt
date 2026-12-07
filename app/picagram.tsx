@@ -22,7 +22,7 @@ import { confirmAsk } from "./lib/dialog";
 import { useSwipe } from "./lib/swipe";
 
 type Comment = { id: string; who: string; me: boolean; known: boolean; text: string; created_at: string };
-type Post = { id: string; saved: boolean; author: { id: string | null; name: string; portrait: string | null; away: string | null; account?: { id: string; handle: string; followed: boolean } }; kind: "image" | "text"; caption: string; media: Media | null; likes: number; liked: boolean; liked_by: string[]; comments: number; preview: Comment[]; created_at: string; all?: Comment[] };
+type Post = { id: string; saved: boolean; author: { id: string | null; name: string; portrait: string | null; away: string | null; account?: { id: string; handle: string; followed: boolean } }; kind: "image" | "text"; caption: string; media: Media | null; likes: number; liked: boolean; liked_by: string[]; comments: number; preview: Comment[]; created_at: string; all?: Comment[]; pro?: { studio: string; models: string[]; paid: number } };
 
 /** 🕒 When it went up / was sent — small and quiet. */
 const When = ({ at, align }: { at?: string; align?: "left" | "right" | "center" }) => {
@@ -270,9 +270,10 @@ function PostCard({ p, me, obs, onChange, onProfile, onFollow, onNote, onRemoved
         </div>
       )}
       <div className="row" style={{ gap: 10, padding: "10px 14px" }}>
-        <span onClick={() => acc && onProfile(acc.id)} style={{ cursor: acc ? "pointer" : undefined, display: "flex" }}><Avatar name={p.author.name} url={p.author.portrait} /></span>
+        <span onClick={() => acc && onProfile(acc.id)} style={{ cursor: acc ? "pointer" : undefined, display: "flex" }}><Avatar name={p.pro ? p.pro.studio : p.author.name} url={p.pro ? "/a-plus-modeling.png" : p.author.portrait} /></span>
         <div style={{ flex: 1, minWidth: 0 }} onClick={() => acc && onProfile(acc.id)} data-testid={acc ? "pica-account" : undefined}>
-          <div style={{ fontWeight: 800, fontSize: 14, cursor: acc ? "pointer" : undefined }}>{p.author.id ? p.author.name : acc ? acc.handle : `${me} (you)`}</div>
+          <div style={{ fontWeight: 800, fontSize: 14, cursor: acc ? "pointer" : undefined }}>{p.pro ? <>{p.pro.studio} <span title="Verified studio" style={{ color: "#3b82f6" }}>✔</span></> : p.author.id ? p.author.name : acc ? acc.handle : `${me} (you)`}</div>
+          {p.pro && <div className="muted" style={{ fontSize: 11 }} data-testid="pica-pro">📸 Professional shoot{p.pro.models.length ? ` · Models: ${p.pro.models.join(", ")}` : ""}{p.pro.paid ? " · 💵 Paid shoot" : ""}</div>}
           {acc && !p.author.id && !acc.followed && <div className="muted" style={{ fontSize: 11 }}>Suggested for you</div>}
           {p.author.away && <div className="muted" style={{ fontSize: 11 }} data-testid="pica-away">{p.author.away}</div>}
         </div>

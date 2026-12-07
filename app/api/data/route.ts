@@ -4,7 +4,10 @@ import { duePlans, setPlanStatus, planNow, planLater, arriving } from "../../lib
 import { readyIntros, acceptIntro, introWords, declineIntro, IntroError } from "../../lib/intros";
 import { peekAt, draftPeek, draftIcu } from "../../lib/peek";
 import { studioVisitor } from "../../lib/studioVisit";
-import { studioFor, shotsOf, studioRef, recordShot, studioDraft, keepFrom } from "../../lib/studio";
+import { studioName, payModels, postShoot, BizError } from "../../lib/shootBiz";
+import { getGroup as getGroupFor } from "../../lib/groups";
+import { walletFor } from "../../lib/giftsDb";
+import { groupStudio, studioFor, shotsOf, studioRef, recordShot, studioDraft, keepFrom } from "../../lib/studio";
 import { inPersonFor, startInPerson, endInPerson } from "../../lib/inPerson";
 import { atHome, setAtHome, maybeDropIn, waitingDropIn, answerDropIn, ignoreDropIn } from "../../lib/neighbor";
 import { canShe, sickFor, type Answer } from "../../lib/life";
@@ -710,6 +713,51 @@ export async function POST(req: NextRequest) {
       // 📸 The picture they asked her for: they've seen the prompt (and maybe changed it), so it
       // goes to the picture service exactly as it stands, like a peek.
       // 📷 The photo studio at their house: a shoot in sequence, with the first shot's set, attire and look kept (or not).
+      // 📸 The modeling business: put a shot on Pica as a professional post, and pay the models.
+      case "studio.biz.state":
+      case "studio.biz.post":
+      case "studio.biz.pay": {
+        let key = "", session: string | null = null;
+        let models: { id: string; name: string }[] = [];
+        if (b.groupId) {
+          const g = await getGroupFor(me, String(b.groupId));
+          if (!g) return bad("That group wasn't found.");
+          session = await groupStudio(me, g);
+          key = g.id;
+          models = (await Promise.all(g.member_ids.map(id => getCharacterFor(me, id).catch(() => null)))).filter((c): c is NonNullable<typeof c> => !!c).map(c => ({ id: c.id, name: c.name }));
+        } else {
+          const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
+          if (!ch) return bad("That character wasn't found.");
+          const stu = await studioFor(me, ch.id);
+          session = stu ? stu.started_at : null;
+          key = ch.id;
+          models = [{ id: ch.id, name: ch.name }];
+        }
+        if (!session) return bad("You're not in the photo studio right now.");
+        const shots = (await shotsOf(me, key, session)).filter(s => s.mediaId && s.url);
+        if (b.action === "studio.biz.state") {
+          const wallet = await walletFor(me);
+          return NextResponse.json({ studio: await studioName(me), wallet, models, shots: shots.map(s => ({ n: s.n, mediaId: s.mediaId, url: s.url, description: s.description })) });
+        }
+        const [u4] = await db`select name from users where id = ${me}`;
+        const pick = new Set((Array.isArray(b.modelIds) ? b.modelIds : []).map(String));
+        const chosen = models.filter(m => pick.has(m.id));
+        const fee = Math.max(0, Math.round(Number(b.fee) || 0));
+        try {
+          if (b.action === "studio.biz.pay") {
+            if (!chosen.length || fee <= 0) return bad("Pick who to pay and an amount.");
+            const total = await payModels(me, chosen, fee, String(b.studio || await studioName(me)), String(u4?.name || ""));
+            return NextResponse.json({ paid: total, wallet: await walletFor(me) });
+          }
+          const mediaId = String(b.mediaId || "");
+          if (!shots.some(s => s.mediaId === mediaId)) return bad("Pick one of this shoot's shots.");
+          const r = await postShoot(me, { mediaId, caption: String(b.caption || ""), studio: String(b.studio || ""), models: chosen, fee, personName: String(u4?.name || "") });
+          return NextResponse.json({ ...r, wallet: await walletFor(me) });
+        } catch (e) {
+          if (e instanceof BizError) return bad(e.message);
+          throw e;
+        }
+      }
       case "studio.state":
       case "studio.draft":
       case "studio.shot": {

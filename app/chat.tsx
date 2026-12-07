@@ -20,6 +20,7 @@ import { MentionPicker, putName } from "./mention";
 import { StarButton, tapStar } from "./star";
 import { MyPhotoSheet } from "./myphoto";
 import { PlacePhotoPick } from "./placepick";
+import { ShootBizSheet } from "./shootbiz";
 import { isHot } from "./lib/reactions";
 import { dropThoughts, noJargon, dropSentNote } from "./lib/text";
 import { claimsMedia } from "./lib/mediaWords";
@@ -821,7 +822,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
       {mySheet && <MyPhotoSheet withPlace title={`Send ${who} a photo of you`}
         draft={a => data<{ description: string }>("me.photo.draft", { ...thread, about: a }).then(r => r.description)}
         onMake={sendMyPhoto} onClose={() => setMySheet(false)} />}
-      {studioSheet && studio && character && <StudioSheet where={inPerson?.place || ""} who={character.name} shots={studioShots} brains={brains} theirs={character.brain === "claude" ? "" : character.brain || ""}
+      {studioSheet && studio && character && <StudioSheet cid={character.id} where={inPerson?.place || ""} who={character.name} shots={studioShots} brains={brains} theirs={character.brain === "claude" ? "" : character.brain || ""}
         onDraft={(instructions, us, keep, writer) => data<{ description: string }>("studio.draft", { characterId: cid, instructions, us, ...keep, writer }).then(r => r.description)}
         onShoot={async (description, us, keep, place) => {
           const r = await data<{ media: Media; messageId: string; visit?: string | null }>("studio.shot", { characterId: cid, description, us, ...keep, ...(place ? { bg: false, placePhotoId: place } : {}) });
@@ -1018,7 +1019,7 @@ function Bubble({ m, face, who, onMedia, onFailed, onReact, onAnswer, onReactMsg
   if (m.content.startsWith("🎁 ")) return (
     <div data-testid="gift-note" style={{ alignSelf: "center", maxWidth: "90%", textAlign: "center", fontSize: 12, fontWeight: 700, padding: "6px 12px", borderRadius: 999, background: "rgba(250,204,21,.16)", border: "1px solid rgba(250,204,21,.5)", color: "var(--text)" }}>{m.content}</div>
   );
-  if (m.content.startsWith("🎬 ") || m.content.startsWith("🎥 ") || m.content.startsWith("🧍 ")) return (
+  if (m.content.startsWith("🎬 ") || m.content.startsWith("🎥 ") || m.content.startsWith("🧍 ") || m.content.startsWith("💵 ")) return (
     <div data-testid="scene-note" style={{ alignSelf: "center", maxWidth: "90%", textAlign: "center", fontSize: 12, padding: "6px 12px", borderRadius: 999, background: "var(--surface2)", border: "1px solid var(--border)" }} className="muted">{m.content}</div>
   );
   if (m.media) return (
@@ -1117,13 +1118,14 @@ export function StudioKeepBoxes({ keep, onChange }: { keep: StudioKeep; onChange
 }
 
 /** 📷 A shot at the photo shoot: tell her what you want, have the prompt written, check it, and it goes straight to the picture service. */
-function StudioSheet({ where, who, shots, brains, theirs, onDraft, onShoot, onClose }: { where: string; who: string; shots: number; brains: string[]; theirs: string; onDraft: (instructions: string, us: boolean, keep: StudioKeep, writer: string) => Promise<string>; onShoot: (description: string, us: boolean, keep: StudioKeep, place: string) => Promise<void>; onClose: () => void }) {
+function StudioSheet({ cid, where, who, shots, brains, theirs, onDraft, onShoot, onClose }: { cid: string; where: string; who: string; shots: number; brains: string[]; theirs: string; onDraft: (instructions: string, us: boolean, keep: StudioKeep, writer: string) => Promise<string>; onShoot: (description: string, us: boolean, keep: StudioKeep, place: string) => Promise<void>; onClose: () => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [instructions, setInstructions] = useState("");
   const [desc, setDesc] = useState("");
   const [us, setUs] = useState(false);
   const [keep, setKeep] = useState<StudioKeep>({ bg: true, attire: true, look: true });
   const [place, setPlace] = useState(""); // 📍 where this shot is: any saved place, studio or not
+  const [biz, setBiz] = useState(false); // 📸 post to Pica / pay the models
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [writer, setWriter] = useState(theirs && brains.includes(theirs) ? theirs : ""); // 🧠 who writes the shot
@@ -1134,8 +1136,12 @@ function StudioSheet({ where, who, shots, brains, theirs, onDraft, onShoot, onCl
       <div className="card" onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 560, maxHeight: "90dvh", overflowY: "auto", borderBottomLeftRadius: 0, borderBottomRightRadius: 0, display: "flex", flexDirection: "column", gap: 10 }}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div style={{ fontWeight: 800, fontSize: 17 }}>📷 Photo set with {who} <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>· shot {shots + 1}</span></div>
-          <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
+          <div className="row" style={{ gap: 6 }}>
+            {shots > 0 && <button className="ghost" onClick={() => setBiz(true)} data-testid="studio-biz" style={{ padding: "4px 10px", fontSize: 12 }}>📸 Post / pay</button>}
+            <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
+          </div>
         </div>
+        {biz && <ShootBizSheet scope={{ characterId: cid }} onClose={() => setBiz(false)} />}
         <div className="row" style={{ gap: 8 }}>
           <input value={instructions} onChange={e => setInstructions(e.target.value)} maxLength={600} aria-label="What you want" data-testid="studio-about" placeholder={shots ? "e.g. now a profile shot, laughing" : "e.g. white backdrop, black dress, gold hoops"} style={{ flex: 1, minWidth: 0 }} />
           <button className="ghost" onClick={write} disabled={busy} data-testid="studio-write" style={{ flexShrink: 0 }}>{busy && !desc ? "…" : "✍️ Write it"}</button>

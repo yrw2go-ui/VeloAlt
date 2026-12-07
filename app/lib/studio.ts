@@ -32,12 +32,12 @@ export async function studioFor(userId: string, characterId: string): Promise<In
   return p && isStudioPlace(p.place) ? p : null;
 }
 
-export type Shot = { n: number; description: string; url: string | null };
+export type Shot = { n: number; description: string; url: string | null; mediaId?: string | null };
 export async function shotsOf(userId: string, characterId: string, session: string): Promise<Shot[]> {
   await ensure();
-  const rows = await sql()`select s.n, s.description, f.url from chat_studio_shots s left join velo_media m on m.id = s.media_id left join velo_files f on f.id = m.file_id
+  const rows = await sql()`select s.n, s.description, s.media_id, f.url from chat_studio_shots s left join velo_media m on m.id = s.media_id left join velo_files f on f.id = m.file_id
     where s.user_id = ${userId} and s.character_id = ${characterId} and s.session_start = ${session}::timestamptz order by s.n`.catch(() => []);
-  return rows.map(r => ({ n: Number(r.n), description: String(r.description || ""), url: r.url ? String(r.url) : null }));
+  return rows.map(r => ({ n: Number(r.n), description: String(r.description || ""), url: r.url ? String(r.url) : null, mediaId: r.media_id ? String(r.media_id) : null }));
 }
 
 export async function recordShot(userId: string, characterId: string, session: string, mediaId: string, description: string): Promise<void> {
