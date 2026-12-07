@@ -386,7 +386,15 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
         if (r.posted) { onPosted(); return; }
         setBusy(false); return; // somebody said no: nothing went up, and you see what they said
       }
-      await api("/api/pica", { action: "post", caption: hideSecrets(caption).text, photo: pic ? "" : hideSecrets(photo).text, mediaId: pic?.mediaId || "", ...(place && !pic ? { placePhotoId: place } : {}), useMyPhotos: mine, drafted, withId: who }); onPosted(); }
+      const body = { action: "post", caption: hideSecrets(caption).text, photo: pic ? "" : hideSecrets(photo).text, mediaId: pic?.mediaId || "", ...(place && !pic ? { placePhotoId: place } : {}), useMyPhotos: mine, drafted, withId: who };
+      let r = await api<{ posted?: boolean; answers?: { id: string; name: string; ok: boolean; line: string }[] }>("/api/pica", body);
+      if (r.posted === false) {
+        // 🙋 She said no. You can still post it — it can hurt her trust and happiness, depending on the picture.
+        const no = (r.answers || []).filter(a => !a.ok);
+        if (!(await confirmAsk(`${no.map(a => a.name).join(", ")} said no: "${no[0]?.line || ""}" If you post it anyway it can really hurt ${no.length > 1 ? "their" : "her"} trust and happiness — some won't mind, some will, depending on the picture. Post it anyway?`, { yes: "Post anyway", danger: true }))) { setBusy(false); return; }
+        r = await api("/api/pica", { ...body, overrideIds: no.map(a => a.id), theirLines: Object.fromEntries(no.map(a => [a.id, a.line])) });
+      }
+      onPosted(); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't post."); setBusy(false); }
   };
   return (
