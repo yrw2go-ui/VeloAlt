@@ -395,11 +395,16 @@ export async function picaWithMe(userId: string) {
   return rows.map(r => ({ id: String(r.id), name: String(r.name), portrait: r.portrait ? String(r.portrait) : null, pictures: Number(r.shots) + (r.portrait ? 1 : 0) }));
 }
 
-export async function picaPost(userId: string, caption: string, photo: string, useMyPhotos: boolean, withId = ""): Promise<string> {
+export async function picaPost(userId: string, caption: string, photo: string, useMyPhotos: boolean, withId = "", mediaId = ""): Promise<string> {
   const t = await wordsFor(userId); // 🛠️ Admin → Messaging & wording
   const u = await userInfo(userId);
   const cap = scrub(caption).trim().slice(0, 2000), desc = scrub(photo).replace(/\s+/g, " ").trim().slice(0, 600);
-  if (!cap && !desc) throw new MediaError("Write something or describe a photo.");
+  // 🖼️ A picture you picked from your gallery or uploaded yourself: it goes up as it is, nothing is made.
+  const [own] = /^[0-9a-f-]{36}$/i.test(mediaId)
+    ? await sql()`select id from velo_media where id = ${mediaId} and user_id = ${userId} and status = 'done' and kind = 'image'`
+    : [];
+  if (/^[0-9a-f-]{36}$/i.test(mediaId) && !own) throw new MediaError("That picture isn't available.");
+  if (!cap && !desc && !own) throw new MediaError("Write something or describe a photo.");
   // 👥 One of your characters in the picture with you: her own pictures are the reference for her face.
   const [her] = withId && /^[0-9a-f-]{36}$/i.test(withId)
     ? await sql()`select c.id, c.name, c.appearance, c.portrait_file_id, c.reference_ids from chat_characters c
@@ -413,8 +418,8 @@ export async function picaPost(userId: string, caption: string, photo: string, u
     const refs = [...(face ? [String(face.url)] : []), ...shots.map(r => String(r.url))].filter(x => /^https?:\/\//.test(x)).slice(0, 2);
     other = { name: String(her.name), refs, appearance: String(her.appearance || "") };
   }
-  let media: Media | null = null;
-  if (desc) {
+  let media: Media | null = own ? ({ id: String(own.id) } as Media) : null;
+  if (desc && !own) {
     const refs = useMyPhotos ? await myRefs(userId) : [];
     // 👥 Someone in it with you goes the way a group photo does: the one line saying which
     // reference picture is who, and then your words, straight through to the picture service.
