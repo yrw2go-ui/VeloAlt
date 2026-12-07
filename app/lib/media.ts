@@ -217,7 +217,7 @@ export function cut(s: string, n: number): string {
 }
 
 /** Starts a photo or video (from the send_media tool) — or, with `offer`, only offers it: nothing is made until they accept. */
-export async function startMedia(userId: string, input: unknown, ctx: { inPlace?: string; characterId: string | null; who: string; appearance: string; refs: string[]; romantic: boolean; explicitOk?: boolean; mood?: string; offer?: boolean; other?: { name: string; refs: string[]; appearance: string } | null; peek?: boolean; people?: { name: string; refs: string[]; appearance: string }[]; raw?: boolean; pica?: boolean; mine?: boolean; placePhotoId?: string }): Promise<Media> {
+export async function startMedia(userId: string, input: unknown, ctx: { inPlace?: string; characterId: string | null; who: string; appearance: string; refs: string[]; romantic: boolean; explicitOk?: boolean; mood?: string; offer?: boolean; other?: { name: string; refs: string[]; appearance: string } | null; peek?: boolean; people?: { name: string; refs: string[]; appearance: string }[]; raw?: boolean; pica?: boolean; mine?: boolean; placePhotoId?: string; studio?: { url: string; note: string } }): Promise<Media> {
   const a = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const kind = a.kind === "video" ? "video" : "image";
   // ✏️ raw (their own peek edits): their words go to Atlas exactly as written — no rewording, no extra instructions, no word filter here (Atlas still checks it).
@@ -267,7 +267,7 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
   // 👥 Several characters in one picture (a group peek): up to 4 reference images, shared between them.
   // 📍 A location photo picked by hand: exactly that one is a reference, so the people share the other three.
   const picked = kind === "image" && ctx.placePhotoId ? await chosenPlacePhoto(userId, ctx.placePhotoId).catch(() => null) : null;
-  const cap = picked ? 3 : 4;
+  const cap = 4 - (picked ? 1 : 0) - (kind === "image" && ctx.studio ? 1 : 0); // 📷 the studio's first shot takes a slot too
   const people = ctx.people?.length ? [{ name: ctx.who, refs: ctx.refs, appearance: ctx.appearance }, ...ctx.people] : null;
   const per = people ? people.map((p, i) => p.refs.slice(0, Math.max(1, Math.floor(cap / people.length) + (i < cap % people.length ? 1 : 0)))) : [];
   const groupRefs = people ? per.flat().slice(0, cap) : [];
@@ -280,7 +280,7 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
   // 🏡 Not for a Picagram post: those places are the user's own (their living room, their yard), and a character posting from "her" place must not borrow them.
   const spot = picked ? { place: { name: picked.place }, urls: [picked.url], labels: [picked.label] }
     : kind === "image" && !ctx.raw && !ctx.pica ? await placeRefsFor(userId, desc, ctx.inPlace).catch(() => null) : null;
-  const placeRefs = spot ? spot.urls.slice(0, Math.max(0, 4 - refs.length)) : [];
+  const placeRefs = spot ? spot.urls.slice(0, Math.max(0, 4 - refs.length - (kind === "image" && ctx.studio ? 1 : 0))) : [];
   const placeLabels = spot ? spot.labels.slice(0, placeRefs.length) : [];
   const placeNote = picked && placeRefs.length
     ? `Reference image ${refs.length + 1} shows the exact location (${picked.place}${picked.label ? `, ${picked.label}` : ""}): the setting must look exactly like it. `
@@ -289,6 +289,7 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
       ? `${spot.place.name}: ${placeRefs.map((_, i) => `reference image ${refs.length + i + 1}${placeLabels[i] ? ` is the ${placeLabels[i]}` : " shows it too"}`).join(", ")}; keep the setting looking like them. `
       : `Reference image${placeRefs.length > 1 ? `s ${refs.length + 1}–${refs.length + placeRefs.length} show` : ` ${refs.length + 1} shows`} ${spot.place.name}; keep the setting looking like it. `)
     : "";
+  const studioText = kind === "image" && ctx.studio ? `${ctx.studio.note.replace("{N}", String(refs.length + placeRefs.length + 1))} ` : "";
   let at = 0;
   const groupSubject = people ? `${people.length} people in this picture: ${people.map(p => p.name).join(", ")}. ` + people.map((p, i) => {
     const n = Math.min(per[i].length, Math.max(0, 4 - at)); const from = at + 1; at += n;
@@ -313,12 +314,12 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
   const outfit = refs.length && !prev ? `${fill(w.outfit, {})} ` : "";
   // ✍️ Raw means raw: the words go to the picture service exactly as written, with nothing put in
   // front of them — the same for a picture of the two of you as for a peek.
-  const prompt = ctx.raw ? (picked ? `${desc} ${placeNote}`.trim() : desc) : `${subject}${placeNote}${desc}. ${outfit}${framing}${withMe && !o && !people && ctx.mood ? `${ctx.mood} ` : ""}${style}, ${kind === "image" ? w.tail_image : w.tail_video}.`.slice(0, 1500);
+  const prompt = ctx.raw ? (picked || studioText ? `${desc} ${picked ? placeNote : ""}${studioText}`.trim() : desc) : `${subject}${placeNote}${studioText}${desc}. ${outfit}${framing}${withMe && !o && !people && ctx.mood ? `${ctx.mood} ` : ""}${style}, ${kind === "image" ? w.tail_image : w.tail_video}.`.slice(0, 1500);
   // 🖼️ The Seedream they picked in Settings (or one they added there); videos keep their own picker.
   const model = kind === "image"
-    ? imageModelFor(u?.image_model, u?.image_models, !!ref || placeRefs.length > 0).model
+    ? imageModelFor(u?.image_model, u?.image_models, !!ref || placeRefs.length > 0 || !!ctx.studio).model
     : videoModel(String(u?.video_model || DEFAULT_VIDEO_MODEL), !!ref);
-  const sendRefs = kind === "image" ? [...refs, ...placeRefs] : ref ? [ref] : [];
+  const sendRefs = kind === "image" ? [...refs, ...placeRefs, ...(ctx.studio ? [ctx.studio.url] : [])] : ref ? [ref] : [];
   // 🙋 Who is in it, for the galleries: "me" is this picture's subject, "me+…" means you are in it
   // as well, and `mine` is how the ones built from your own photos say so.
   const who = ctx.mine ? (people || o ? "me+them" : "me") : people ? null : o ? (withMe ? `me+${o.name}` : o.name) : withMe ? "me" : "none";

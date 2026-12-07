@@ -302,6 +302,15 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   // 🧍 Together in person (not a scene): she talks face to face, and 👁️ ICU works.
   type InPerson = { place: string; started_at: string; at_mine?: boolean };
   const [inPerson, setInPerson] = useState<InPerson | null>(null);
+  // 📷 The photo studio at their house: with someone in person there, pictures are shots of a shoot.
+  const studio = !!character && !scene && !!inPerson && /\bstudio\b/i.test(inPerson.place || "");
+  const [studioShots, setStudioShots] = useState(0);
+  const [studioSheet, setStudioSheet] = useState(false);
+  const [askKeep, setAskKeep] = useState<StudioKeep>({ bg: true, attire: true, look: true });
+  useEffect(() => {
+    if (!studio || !cid) { setStudioShots(0); return; }
+    data<{ shots: number }>("studio.state", { characterId: cid }).then(r => setStudioShots(r.shots)).catch(() => {});
+  }, [studio, cid]);
   // 📸 A picture you asked for: the prompt comes to you first, like a peek.
   const [ask, setAsk] = useState<{ kind: "image" | "video"; description: string; with_me: boolean; with_them: boolean; of_person: string; same_moment: boolean } | null>(null);
   const [asking, setAsking] = useState(false);
@@ -314,7 +323,8 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     if (!ask) return;
     setAsking(true);
     try {
-      const r = await data<{ media: Media; messageId: string }>("photo.make", { ...ask, description, ...thread, ...(placePick ? { placePhotoId: placePick } : {}), ...(outfitPick ? { outfit: true, ...(outfitAct ? { outfitAction: true } : {}) } : {}) });
+      const r = await data<{ media: Media; messageId: string }>("photo.make", { ...ask, description, ...thread, ...(placePick ? { placePhotoId: placePick } : {}), ...(outfitPick ? { outfit: true, ...(outfitAct ? { outfitAction: true } : {}) } : {}), ...(studio && ask.kind === "image" ? { studio: askKeep } : {}) });
+      if (studio && ask.kind === "image") setStudioShots(n => n + 1);
       setPlacePick(""); setOutfitPick(false); setOutfitAct(false);
       setAsk(null); setHidden(null);
       setMsgs(list => [...(list || []), { id: r.messageId, at: new Date().toISOString(), role: "assistant", content: mediaNote(r.media), media: r.media }]);
@@ -804,7 +814,14 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
       {mySheet && <MyPhotoSheet withPlace title={`Send ${who} a photo of you`}
         draft={a => data<{ description: string }>("me.photo.draft", { ...thread, about: a }).then(r => r.description)}
         onMake={sendMyPhoto} onClose={() => setMySheet(false)} />}
-      {ask && <AskSheet outfit={outfitPick} onOutfit={setOutfitPick} act={outfitAct} onAct={setOutfitAct} place={placePick} onPlace={setPlacePick} who={who} ask={ask} busy={asking} onChange={d => setAsk(a => (a ? { ...a, description: d } : a))} onSend={sendAsk}
+      {studioSheet && studio && character && <StudioSheet who={character.name} shots={studioShots} brains={brains} theirs={character.brain === "claude" ? "" : character.brain || ""}
+        onDraft={(instructions, us, keep, writer) => data<{ description: string }>("studio.draft", { characterId: cid, instructions, us, ...keep, writer }).then(r => r.description)}
+        onShoot={async (description, us, keep) => {
+          const r = await data<{ media: Media; messageId: string }>("studio.shot", { characterId: cid, description, us, ...keep });
+          setMsgs(list => [...(list || []), { id: r.messageId, at: new Date().toISOString(), role: "assistant", content: mediaNote(r.media), media: r.media }]);
+          setStudioShots(n => n + 1); setStudioSheet(false);
+        }} onClose={() => setStudioSheet(false)} />}
+      {ask && <AskSheet studioKeep={studio && studioShots > 0 ? askKeep : null} onStudioKeep={setAskKeep} outfit={outfitPick} onOutfit={setOutfitPick} act={outfitAct} onAct={setOutfitAct} place={placePick} onPlace={setPlacePick} who={who} ask={ask} busy={asking} onChange={d => setAsk(a => (a ? { ...a, description: d } : a))} onSend={sendAsk}
         onClose={() => { setAsk(null); setHidden(null); }} onHide={() => { setHidden(ask); setAsk(null); }} />}
       {!ask && hidden && (
         <div style={{ padding: "0 12px 6px" }}>
@@ -907,6 +924,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
                   onClick={() => { setMoreOpen(false); setCallPick("continue"); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: calls.have < calls.need ? "var(--muted)" : "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📞↩</span> {calls.continuing ? "Calling…" : "Continue this chat in a call"}</button>}
                 {cid && !scene && <button type="button" role="menuitem" data-testid="scene-open" onClick={() => { setMoreOpen(false); setSceneSheet(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>🎥</span> Start a video chat</button>}
                 {cid && !scene && !inPerson && !character?.live_in && <button type="button" role="menuitem" data-testid="inperson-open" onClick={() => { setMoreOpen(false); setTogetherSheet({ place: "", busy: false }); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>🧍</span> Together in person</button>}
+                {cid && !scene && !!inPerson && /\bstudio\b/i.test(inPerson.place || "") && <button type="button" role="menuitem" data-testid="studio-open" onClick={() => { setMoreOpen(false); setStudioSheet(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📷</span> Photo set</button>}
                 {cid && !scene && (inPerson || onClock) && <button type="button" role="menuitem" data-testid="icu-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>👁️</span> ICU — see {who} right now</button>}
                 {cid && !scene && (inPerson || onClock) && <button type="button" role="menuitem" data-testid="us-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(true, true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📸</span> Us — a photo of you and {who}</button>}
                 {cid && scene && <button type="button" role="menuitem" data-testid="us-scene-open" disabled={!!peekSheet} onClick={() => { setMoreOpen(false); openPeek(false, true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📸</span> Us — both of you on the call</button>}
@@ -1070,8 +1088,63 @@ export function FileThumb({ f, size }: { f: { url: string; thumb?: string | null
  * 📸 A picture you asked her for: you see exactly what's going to the picture service first, the
  * same as a peek. Send it as it is, change a line, or drop it.
  */
-function AskSheet({ act, onAct, outfit, onOutfit, place, onPlace, who, ask, busy, onChange, onSend, onClose, onHide }: {
-  act: boolean; onAct: (on: boolean) => void; outfit: boolean; onOutfit: (on: boolean) => void; place: string; onPlace: (id: string) => void; who: string; ask: { kind: "image" | "video"; description: string }; busy: boolean;
+type StudioKeep = { bg: boolean; attire: boolean; look: boolean };
+/** 📷 After the first shot: keep its background, attire and jewelry, makeup and hair — each can be turned off. */
+function StudioKeepBoxes({ keep, onChange }: { keep: StudioKeep; onChange: (k: StudioKeep) => void }) {
+  const box = (k: keyof StudioKeep, label: string) => (
+    <label className="row" style={{ gap: 10, fontSize: 13 }}>
+      <input type="checkbox" checked={keep[k]} onChange={e => onChange({ ...keep, [k]: e.target.checked })} data-testid={`studio-keep-${k}`} style={{ width: 20, height: 20, flexShrink: 0 }} />
+      <span>{label}</span>
+    </label>
+  );
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div className="muted" style={{ fontSize: 12 }}>📷 Like the first shot:</div>
+      {box("bg", "Same background")}
+      {box("attire", "Same attire & jewelry")}
+      {box("look", "Same appearance (makeup, hairstyle)")}
+    </div>
+  );
+}
+
+/** 📷 A shot at the photo shoot: tell her what you want, have the prompt written, check it, and it goes straight to the picture service. */
+function StudioSheet({ who, shots, brains, theirs, onDraft, onShoot, onClose }: { who: string; shots: number; brains: string[]; theirs: string; onDraft: (instructions: string, us: boolean, keep: StudioKeep, writer: string) => Promise<string>; onShoot: (description: string, us: boolean, keep: StudioKeep) => Promise<void>; onClose: () => void }) {
+  useBack(true, onClose); // the phone's back button closes this, one step at a time
+  const [instructions, setInstructions] = useState("");
+  const [desc, setDesc] = useState("");
+  const [us, setUs] = useState(false);
+  const [keep, setKeep] = useState<StudioKeep>({ bg: true, attire: true, look: true });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const writer = theirs && brains.includes(theirs) ? theirs : "";
+  const write = async () => { setBusy(true); setErr(""); try { setDesc(await onDraft(instructions, us, keep, writer)); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't write it."); } setBusy(false); };
+  const shoot = async () => { setBusy(true); setErr(""); try { await onShoot(desc, us, keep); } catch (e) { setErr(e instanceof Error ? e.message : "That shot didn't go through."); setBusy(false); } };
+  return (
+    <div role="dialog" aria-modal="true" data-testid="studio-sheet" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 2500 }} onClick={onClose}>
+      <div className="card" onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 560, maxHeight: "90dvh", overflowY: "auto", borderBottomLeftRadius: 0, borderBottomRightRadius: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <div style={{ fontWeight: 800, fontSize: 17 }}>📷 Photo set with {who} <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>· shot {shots + 1}</span></div>
+          <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <input value={instructions} onChange={e => setInstructions(e.target.value)} maxLength={600} aria-label="What you want" data-testid="studio-about" placeholder={shots ? "e.g. now a profile shot, laughing" : "e.g. white backdrop, black dress, gold hoops"} style={{ flex: 1, minWidth: 0 }} />
+          <button className="ghost" onClick={write} disabled={busy} data-testid="studio-write" style={{ flexShrink: 0 }}>{busy && !desc ? "…" : "✍️ Write it"}</button>
+        </div>
+        <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={4} maxLength={1500} aria-label="Shot description" data-testid="studio-prompt" placeholder="…or write the shot yourself. It goes to the picture service exactly as it reads." style={{ resize: "vertical" }} />
+        <label className="row" style={{ gap: 10, fontSize: 13 }}>
+          <input type="checkbox" checked={us} onChange={e => setUs(e.target.checked)} data-testid="studio-us" style={{ width: 20, height: 20, flexShrink: 0 }} />
+          <span>👥 Us — you in the shot too</span>
+        </label>
+        {shots > 0 && <StudioKeepBoxes keep={keep} onChange={setKeep} />}
+        {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
+        <button className="btn" onClick={shoot} disabled={busy || desc.trim().length < 10} data-testid="studio-shoot">{busy && desc ? "Shooting…" : "📷 Take the shot"}</button>
+      </div>
+    </div>
+  );
+}
+
+function AskSheet({ studioKeep, onStudioKeep, act, onAct, outfit, onOutfit, place, onPlace, who, ask, busy, onChange, onSend, onClose, onHide }: {
+  studioKeep: StudioKeep | null; onStudioKeep: (k: StudioKeep) => void; act: boolean; onAct: (on: boolean) => void; outfit: boolean; onOutfit: (on: boolean) => void; place: string; onPlace: (id: string) => void; who: string; ask: { kind: "image" | "video"; description: string }; busy: boolean;
   onChange: (d: string) => void; onSend: (d: string) => void; onClose: () => void; onHide: () => void;
 }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
@@ -1085,6 +1158,7 @@ function AskSheet({ act, onAct, outfit, onOutfit, place, onPlace, who, ask, busy
         <div className="muted" style={{ fontSize: 12 }}>This goes to the picture service exactly as it reads. Change anything you like, or send it as it is. ✕ keeps it for later; Cancel drops it.</div>
         <textarea value={ask.description} onChange={e => onChange(e.target.value)} maxLength={1500} autoFocus data-testid="ask-prompt"
           style={{ width: "100%", minHeight: 110, resize: "vertical", padding: "8px 10px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--card)", color: "var(--text)", fontSize: 14 }} />
+        {ask.kind === "image" && studioKeep && <StudioKeepBoxes keep={studioKeep} onChange={onStudioKeep} />}
         {ask.kind === "image" && <PlacePhotoPick value={place} onChange={onPlace} />}
         {ask.kind === "image" && <label className="row" style={{ gap: 10, fontSize: 13 }}>
           <input type="checkbox" checked={outfit} onChange={e => onOutfit(e.target.checked)} data-testid="make-outfit" style={{ width: 20, height: 20, flexShrink: 0 }} />
