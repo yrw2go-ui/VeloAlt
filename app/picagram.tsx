@@ -170,7 +170,7 @@ export default function Picagram({ name, userId, onChat, openProfile, onProfileO
         <div data-testid="pica-note" onClick={() => setNote("")} style={{ margin: "8px 14px", padding: "10px 12px", borderRadius: 12, fontSize: 13, cursor: "pointer",
           background: good ? "rgba(236,72,153,.14)" : "rgba(245,158,11,.15)", border: `1px solid ${good ? "rgba(236,72,153,.4)" : "rgba(245,158,11,.4)"}` }}>{good ? "" : "⚠️ "}{note}</div>
       ); })()}
-      {(posts || []).map(p => <PostCard key={p.id} p={p} me={name} obs={seenObs.current} onChange={f => update(p.id, f)} onProfile={setProfile} onFollow={setFollowed} onNote={setNote} onRemoved={id => setPosts(ps => (ps || []).filter(x => x.id !== id))} />)}
+      {(posts || []).map(p => <PostCard key={p.id} p={p} me={name} obs={seenObs.current} onChange={f => update(p.id, f)} onProfile={setProfile} onFollow={setFollowed} onNote={setNote} onReach={a => { if (a.characterId) onChat?.(a.characterId); else if (a.accountId) setThread(a.accountId); }} onRemoved={id => setPosts(ps => (ps || []).filter(x => x.id !== id))} />)}
       <div ref={sentinel} style={{ height: 1 }} />
       {loading && <div className="muted" style={{ textAlign: "center", padding: 18 }} data-testid="pica-loading">Loading…</div>}
       {!more && posts && posts.length > 0 && <div className="muted" style={{ textAlign: "center", padding: 18, fontSize: 13 }}>You&apos;re all caught up ✨</div>}
@@ -192,7 +192,7 @@ export default function Picagram({ name, userId, onChat, openProfile, onProfileO
   );
 }
 
-function PostCard({ p, me, obs, onChange, onProfile, onFollow, onNote, onRemoved }: { p: Post; me: string; obs: IntersectionObserver | null; onChange: (f: (p: Post) => Post) => void; onProfile: (id: string) => void; onFollow: (account: string, on: boolean) => void; onNote: (t: string) => void; onRemoved: (id: string) => void }) {
+function PostCard({ p, me, obs, onChange, onProfile, onFollow, onNote, onReach, onRemoved }: { onReach?: (a: { characterId: string | null; accountId: string | null }) => void; p: Post; me: string; obs: IntersectionObserver | null; onChange: (f: (p: Post) => Post) => void; onProfile: (id: string) => void; onFollow: (account: string, on: boolean) => void; onNote: (t: string) => void; onRemoved: (id: string) => void }) {
   const ref = useRef<HTMLElement>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -292,7 +292,7 @@ function PostCard({ p, me, obs, onChange, onProfile, onFollow, onNote, onRemoved
           {!p.author.id && !acc && <button className="btn" onClick={() => setApplicants(true)} data-testid="pica-casting-view" style={{ padding: "4px 12px", fontSize: 13, flexShrink: 0 }}>View signups</button>}
         </div>
       )}
-      {applicants && <ApplicantsSheet postId={p.id} onClose={() => setApplicants(false)} />}
+      {applicants && <ApplicantsSheet postId={p.id} onReach={onReach} onClose={() => setApplicants(false)} />}
       {p.media ? (
         <div {...hold} onDoubleClick={() => { if (!p.liked) like(); }} style={{ display: "flex", justifyContent: "center", background: "#000" }}><MediaView media={p.media} big who={p.author.name} /></div>
       ) : (

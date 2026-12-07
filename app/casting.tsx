@@ -73,11 +73,11 @@ export function CastingSheet({ onClose, onPosted }: { onClose: () => void; onPos
   );
 }
 
-type App = { id: string; characterId: string; name: string; portrait: string | null; decision: "yes" | "no"; reason: string; status: string; paid: boolean };
+type App = { id: string; characterId: string | null; accountId: string | null; name: string; portrait: string | null; decision: "yes" | "no"; reason: string; status: string; paid: boolean };
 type Got = { casting: { id: string; title: string; attire: string; fee: number; boldness: number; signed: number }; apps: App[]; wallet: number };
 
 /** 👀 Who signed up, who passed and why — book the ones you want, then pay them. */
-export function ApplicantsSheet({ postId, onClose }: { postId: string; onClose: () => void }) {
+export function ApplicantsSheet({ postId, onClose, onReach }: { postId: string; onClose: () => void; onReach?: (a: { characterId: string | null; accountId: string | null }) => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [g, setG] = useState<Got | null>(null);
   const [err, setErr] = useState("");
@@ -98,6 +98,7 @@ export function ApplicantsSheet({ postId, onClose }: { postId: string; onClose: 
         <div style={{ fontWeight: 800, fontSize: 14 }}>{a.name} <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>{a.decision === "yes" ? (a.status === "booked" ? "· ✅ booked" : "· signed up") : "· passed"}{a.paid ? " · 💵 paid" : ""}</span></div>
         <div className="muted" style={{ fontSize: 13 }}>&ldquo;{a.reason}&rdquo;</div>
       </div>
+      {a.decision === "yes" && onReach && <button className="ghost" onClick={() => { onReach({ characterId: a.characterId, accountId: a.accountId }); onClose(); }} data-testid={`reach-${a.name}`} style={{ padding: "4px 10px", fontSize: 13 }}>💬 Reach out</button>}
       {a.decision === "yes" && a.status === "applied" && <button className="btn" disabled={!!busy} onClick={() => act(a, "casting.book")} data-testid={`book-${a.name}`} style={{ padding: "4px 12px", fontSize: 13 }}>{busy === a.id ? "…" : "Book"}</button>}
       {a.status === "booked" && !a.paid && !!g && g.casting.fee > 0 && <button className="btn" disabled={!!busy} onClick={() => act(a, "casting.pay")} data-testid={`pay-${a.name}`} style={{ padding: "4px 12px", fontSize: 13 }}>{busy === a.id ? "…" : `Pay ${money(g.casting.fee)}`}</button>}
     </div>
