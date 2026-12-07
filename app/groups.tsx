@@ -672,8 +672,8 @@ function GroupPhotoSheet({ studio, group, members, name, brains, onClose, onMade
         </div>
         <textarea value={desc} onChange={e => setDesc(e.target.value)} maxLength={1500} rows={5} aria-label="Photo description" data-testid="group-photo-desc"
           placeholder="…or write the photo yourself: where they are, what they're wearing, what's happening" style={{ resize: "vertical", borderRadius: 12 }} />
-        {studio && <PlacePhotoPick value={place} onChange={setPlace} prefer={group.in_person_place || ""} title="📍 Shoot location" />}
-        {studio && shots > 0 && <StudioKeepBoxes keep={place ? { ...keep, bg: false } : keep} onChange={k => setKeep(place ? { ...k, bg: keep.bg } : k)} />}
+        {studio && <PlacePhotoPick value={place} onChange={setPlace} prefer={shots === 0 ? group.in_person_place || "" : ""} title="📍 Shoot location" />}
+        {studio && shots > 0 && <StudioKeepBoxes keep={place ? { ...keep, bg: false } : keep} onChange={k => { if (place && k.bg) setPlace(""); setKeep(k); }} />}
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
         <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
           <label className="row muted" style={{ gap: 4, fontSize: 12 }} title="Who writes it">🧠

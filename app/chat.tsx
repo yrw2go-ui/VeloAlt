@@ -828,7 +828,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
           setMsgs(list => [...(list || []), { id: r.messageId, at: new Date().toISOString(), role: "assistant", content: mediaNote(r.media), media: r.media }, ...(r.visit ? [{ role: "user" as const, content: r.visit }] : [])]);
           setStudioShots(n => n + 1); setStudioSheet(false);
         }} onClose={() => setStudioSheet(false)} />}
-      {ask && <AskSheet studioKeep={studio && studioShots > 0 ? askKeep : null} onStudioKeep={setAskKeep} outfit={outfitPick} onOutfit={setOutfitPick} act={outfitAct} onAct={setOutfitAct} place={placePick} onPlace={setPlacePick} who={who} ask={ask} busy={asking} onChange={d => setAsk(a => (a ? { ...a, description: d } : a))} onSend={sendAsk}
+      {ask && <AskSheet studioKeep={studio && studioShots > 0 ? (placePick ? { ...askKeep, bg: false } : askKeep) : null} onStudioKeep={k => { if (placePick && k.bg) setPlacePick(""); setAskKeep(k); }} outfit={outfitPick} onOutfit={setOutfitPick} act={outfitAct} onAct={setOutfitAct} place={placePick} onPlace={setPlacePick} who={who} ask={ask} busy={asking} onChange={d => setAsk(a => (a ? { ...a, description: d } : a))} onSend={sendAsk}
         onClose={() => { setAsk(null); setHidden(null); }} onHide={() => { setHidden(ask); setAsk(null); }} />}
       {!ask && hidden && (
         <div style={{ padding: "0 12px 6px" }}>
@@ -1145,8 +1145,8 @@ function StudioSheet({ where, who, shots, brains, theirs, onDraft, onShoot, onCl
           <input type="checkbox" checked={us} onChange={e => setUs(e.target.checked)} data-testid="studio-us" style={{ width: 20, height: 20, flexShrink: 0 }} />
           <span>👥 Us — you in the shot too</span>
         </label>
-        <PlacePhotoPick value={place} onChange={setPlace} prefer={where} title="📍 Shoot location" />
-        {shots > 0 && <StudioKeepBoxes keep={place ? { ...keep, bg: false } : keep} onChange={k => setKeep(place ? { ...k, bg: keep.bg } : k)} />}
+        <PlacePhotoPick value={place} onChange={setPlace} prefer={shots === 0 ? where : ""} title="📍 Shoot location" />
+        {shots > 0 && <StudioKeepBoxes keep={place ? { ...keep, bg: false } : keep} onChange={k => { if (place && k.bg) setPlace(""); setKeep(k); }} />}
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
         <label className="row muted" style={{ gap: 4, fontSize: 12 }} title="Who writes it">🧠
           <select value={writer} aria-label="Who writes it" data-testid="studio-writer" disabled={busy} onChange={e => setWriter(e.target.value)} style={{ padding: "4px 6px", fontSize: 12 }}>
