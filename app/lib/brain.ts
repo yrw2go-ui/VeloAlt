@@ -66,6 +66,7 @@ import { oaChat, toOaTools, ProviderError, type OaMessage } from "./openai";
 import { PLAN_TOOL, runPlanTool, plansNote } from "./plans";
 import { PROMISE_TOOL, runPromiseTool, promisesNote } from "./promises";
 import { activitiesNote } from "./activities";
+import { outfitNote } from "./outfit";
 import { jealousyNote } from "./jealousy";
 import { weeklyDate, weeklyDateNote, DATES_BELOW } from "./weeklyDates";
 import { chatLogNote } from "./chatlog";
@@ -303,6 +304,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
         chClock,
         ch && !occasion ? workNow(ch, chZone || today.tz, Date.now(), skived, ch.id).text : "",
         ch && !occasion && !errand ? await activitiesNote(ch.id, chZone || today.tz).catch(() => "") : "",
+        ch && !occasion && !errand && !group ? await outfitNote(caller.userId, ch.id, scene?.id || null).catch(() => "") : "",
         ch && !occasion && !errand && ch.sees_others && happy !== null && happy < DATES_BELOW ? weeklyDateNote(weeklyDate(ch, happy, (await listCharacters(caller.userId).catch(() => [])).filter(x => x.id !== ch.id).map(x => x.name), chZone || today.tz), name || "they", chZone || today.tz) : "",
         errand || occasion ? "" : calendarNote(today.date, !!proTools && !ch),
         ch?.birthday ? ownBirthdayNote(ch.birthday, chZone ? localNow(chZone).date : today.date) : "",
