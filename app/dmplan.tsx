@@ -44,7 +44,7 @@ export function DmPlanSheet({ who, busy, err, onClose, onSave }: { who: string; 
 }
 
 /** What's coming up with her — finish or cancel each. */
-export function DmPlanBar({ plans, onChange, call, onStart }: { plans: DmPlan[]; onChange: (id: string) => void; onStart?: (p: DmPlan) => Promise<boolean>; call?: (planId: string, status: "done" | "skipped") => Promise<unknown> }) {
+export function DmPlanBar({ plans, onChange, call, onStart, anyKind }: { anyKind?: boolean; plans: DmPlan[]; onChange: (id: string) => void; onStart?: (p: DmPlan) => Promise<boolean>; call?: (planId: string, status: "done" | "skipped") => Promise<unknown> }) {
   if (!plans.length) return null;
   const set = async (p: DmPlan, status: "done" | "skipped") => {
     if (status === "skipped" && !(await confirmAsk(`Cancel "${p.title}"? Are you sure?`, { yes: "Cancel plan", danger: true }))) return;
@@ -56,7 +56,7 @@ export function DmPlanBar({ plans, onChange, call, onStart }: { plans: DmPlan[];
       {plans.map(p => (
         <div key={p.id} className="row" style={{ gap: 8, fontSize: 13, alignItems: "center" }}>
           <div style={{ flex: 1, minWidth: 0 }}>{p.kind === "video" ? "🎥" : "🧍"} <b>{p.day === ymd() ? "Today" : p.day}{p.time ? ` ${p.time}` : ""}</b> · {p.title}</div>
-          {onStart && p.kind === "person" && p.day <= ymd() && <button className="btn" onClick={async () => { if (await onStart(p)) onChange(p.id); }} data-testid="dm-plan-start" style={{ padding: "3px 10px", fontSize: 12 }}>▶ Start</button>}
+          {onStart && (p.kind === "person" || anyKind) && p.day <= ymd() && <button className="btn" onClick={async () => { if (await onStart(p)) onChange(p.id); }} data-testid="dm-plan-start" style={{ padding: "3px 10px", fontSize: 12 }}>▶ Start</button>}
           <button className="ghost" onClick={() => set(p, "done")} data-testid="dm-plan-done" style={{ padding: "3px 10px", fontSize: 12 }}>✅ Done</button>
           <button className="ghost" onClick={() => set(p, "skipped")} data-testid="dm-plan-cancel" style={{ padding: "3px 10px", fontSize: 12 }}>✕</button>
         </div>

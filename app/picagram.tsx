@@ -1233,7 +1233,12 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
         </div>
       )}
       {planOpen && <DmPlanSheet who={acc?.name || "her"} busy={planBusy} err={planErr} onClose={() => setPlanOpen(false)} onSave={savePlan} />}
-      {!selected && <DmPlanBar plans={plans} onChange={pid => setPlans(l => l.filter(x => x.id !== pid))} />}
+      {!selected && <DmPlanBar anyKind onStart={async p => {
+        try {
+          const r = await api<{ added: DmMsg[] }>("/api/pica", { action: "dm.plan.start", id, planId: p.id, today: ymd() });
+          setMsgs(m => [...(m || []), ...r.added]); return true;
+        } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't start it."); return false; }
+      }} plans={plans} onChange={pid => setPlans(l => l.filter(x => x.id !== pid))} />}
       {pick && <PickFromGallery onClose={() => setPick(false)} onPick={m => { setPick(false); sendMine(m); }} />}
       {mySheet && <MyPhotoSheet title={`Send ${acc?.name || "her"} a photo of you`} draft={a => api<{ description: string }>("/api/pica", { action: "dm.me.draft", id, about: a }).then(r => r.description)}
         withPlace onMake={async (d, pl) => { const r = await api<{ added: DmMsg[] }>("/api/pica", { action: "dm.me.photo", id, description: d, ...(pl ? { placePhotoId: pl } : {}) }); setMsgs(m => [...(m || []), ...r.added]); setMySheet(false); }} onClose={() => setMySheet(false)} />}
