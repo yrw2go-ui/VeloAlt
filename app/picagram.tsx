@@ -371,11 +371,17 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
     catch (e) { setErr(e instanceof Error ? e.message : "That picture didn't upload."); }
     setUpBusy(false);
   };
-  const post = async () => {
+  // 💔 Post it anyway after someone said no: it can hurt trust and happiness, and they'll say how they feel.
+  const postAnyway = async () => {
+    const no = answers.filter(a => !a.ok);
+    if (!(await confirmAsk(`${no.map(a => a.name).join(", ")} said no. If you post it anyway it can really hurt ${no.length > 1 ? "their" : "her"} trust and happiness — some won't mind, some will, depending on the picture. Post it anyway?`, { yes: "Post anyway", danger: true }))) return;
+    await post({ agreedIds: answers.filter(a => a.ok).map(a => a.id), overrideIds: no.map(a => a.id), theirLines: Object.fromEntries(no.map(a => [a.id, a.line])) });
+  };
+  const post = async (override: Record<string, unknown> = {}) => {
     setBusy(true); setErr("");
     try {
       if (pro && pic) {
-        const r = await api<{ posted: boolean; answers: { id: string; name: string; ok: boolean; line: string }[] }>("/api/pica", { action: "pro.post", mediaId: pic.mediaId, caption: hideSecrets(caption).text, studio: studioN, modelIds: proWho, nobody, fee: Number(fee) || 0 });
+        const r = await api<{ posted: boolean; answers: { id: string; name: string; ok: boolean; line: string }[] }>("/api/pica", { action: "pro.post", mediaId: pic.mediaId, caption: hideSecrets(caption).text, studio: studioN, modelIds: proWho, nobody, fee: Number(fee) || 0, ...override });
         setAnswers(r.answers);
         if (r.posted) { onPosted(); return; }
         setBusy(false); return; // somebody said no: nothing went up, and you see what they said
@@ -423,6 +429,7 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
                 </label>
                 <div className="muted" style={{ fontSize: 12 }}>Everyone in it is asked first, and they decide. It only goes up if they all say yes.</div>
                 {answers.filter(a => !a.ok).map(a => <div key={a.id} data-testid="post-pro-no" style={{ fontSize: 13 }}>🚫 <b>{a.name}</b>: &ldquo;{a.line}&rdquo;</div>)}
+                {answers.some(a => !a.ok) && <button type="button" className="ghost" onClick={postAnyway} disabled={busy} data-testid="post-pro-anyway" style={{ borderColor: "var(--bad)", color: "var(--bad)" }}>⚠️ Post it anyway</button>}
                 <label style={{ fontSize: 13, fontWeight: 700 }}>💵 Pay each model <span className="muted" style={{ fontWeight: 500 }}>· optional</span>
                   <input value={fee} onChange={e => setFee(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" data-testid="post-pro-fee" placeholder="0" aria-label="Fee per model" style={{ marginTop: 4, display: "block", width: 120, borderRadius: 12 }} />
                 </label>
@@ -453,7 +460,7 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
           </label>
         )}
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
-        <button className="btn" onClick={post} disabled={busy || (!caption.trim() && !photo.trim() && !pic)} data-testid="pica-share">{busy ? "Posting…" : "Share"}</button>
+        <button className="btn" onClick={() => post()} disabled={busy || (!caption.trim() && !photo.trim() && !pic)} data-testid="pica-share">{busy ? "Posting…" : "Share"}</button>
       </div>
     </div>
   );

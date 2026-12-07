@@ -9,7 +9,7 @@ import { MediaError, mediaReady } from "../../lib/media";
 import { createCasting, castingFor, bookApplicant, payApplicant } from "../../lib/casting";
 import { BizError, postShoot, studioName } from "../../lib/shootBiz";
 import { getCharacterFor } from "../../lib/characters";
-import { askToPost, pictureOf } from "../../lib/proConsent";
+import { askToPost, pictureOf, postedAnyway } from "../../lib/proConsent";
 import { walletFor } from "../../lib/giftsDb";
 import { dmPlans, addDmPlan, setDmPlan, PlanError } from "../../lib/picaPlans";
 import { dmThreads, dmUnread, dmOpen, dmSend, dmSendPhoto, dmPhotoMake, dmBrain, dmMyPhotoDraft, dmMyPhoto, dmSendMine, DmError, dmDelete, dmEdit } from "../../lib/picaDm";
@@ -328,10 +328,18 @@ export async function POST(req: NextRequest) {
           }
           const studio = String(b.studio || "").trim() || await studioName(me);
           const fee0 = Math.max(0, Math.round(Number(b.fee) || 0));
-          const verdicts = pic.shoot ? models.map(m => ({ id: m.id, name: m.name, ok: true, line: "" })) : await askToPost(me, models.map(m => m.id), { mediaId: String(b.mediaId), description: pic.description, studio, fee: fee0, personName: String(u?.name || "") });
+          // 💔 Posting anyway: whoever already answered isn't asked again; the ones who said no get hurt by it.
+          const idList = (v: unknown) => (Array.isArray(v) ? v.map(String) : [] as string[]).filter((x: string) => UUID.test(x));
+          const agreed = new Set(idList(b.agreedIds)), overrode = idList(b.overrideIds).filter((x: string) => models.some(m => m.id === x));
+          const verdicts = pic.shoot ? models.map(m => ({ id: m.id, name: m.name, ok: true, line: "" })) : [
+            ...models.filter(m => agreed.has(m.id)).map(m => ({ id: m.id, name: m.name, ok: true, line: "" })),
+            ...models.filter(m => overrode.includes(m.id)).map(m => ({ id: m.id, name: m.name, ok: true, line: String(b.theirLines?.[m.id] || "").slice(0, 200) })),
+            ...await askToPost(me, models.filter(m => !agreed.has(m.id) && !overrode.includes(m.id)).map(m => m.id), { mediaId: String(b.mediaId), description: pic.description, studio, fee: fee0, personName: String(u?.name || "") })];
           if (verdicts.some(v => !v.ok)) return NextResponse.json({ posted: false, answers: verdicts });
           const r = await postShoot(me, { mediaId: String(b.mediaId || ""), caption: String(b.caption || ""), studio: String(b.studio || ""), models, fee: Math.max(0, Math.round(Number(b.fee) || 0)), personName: String(u?.name || "") });
-          return NextResponse.json({ posted: true, ...r, answers: verdicts, wallet: await walletFor(me) });
+          // 💔 They said no and you posted anyway: it costs you with each of them.
+          const hurt = await Promise.all(overrode.map((x: string) => postedAnyway(me, x, { description: pic.description, studio, personName: String(u?.name || ""), theirLine: String(b.theirLines?.[x] || "").slice(0, 200) })));
+          return NextResponse.json({ posted: true, ...r, answers: verdicts, hurt, wallet: await walletFor(me) });
         } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       // 📣 Casting calls from your agency: post one, see who signed up, book and pay.
