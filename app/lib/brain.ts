@@ -67,6 +67,7 @@ import { PLAN_TOOL, runPlanTool, plansNote } from "./plans";
 import { PROMISE_TOOL, runPromiseTool, promisesNote } from "./promises";
 import { activitiesNote } from "./activities";
 import { outfitNote } from "./outfit";
+import { studioVisitor } from "./studioVisit";
 import { isStudioPlace, studioNote, studioRef, recordShot, KEEP_ALL } from "./studio";
 import { jealousyNote } from "./jealousy";
 import { weeklyDate, weeklyDateNote, DATES_BELOW } from "./weeklyDates";
@@ -478,7 +479,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
           const studio = studioHere && ch ? await studioRef(caller.userId, ch.id, studioHere.started_at, KEEP_ALL).catch(() => null) : null;
           const m = await startMedia(caller.userId, input, { ...(studio ? { studio } : {}), inPlace: together && together.place !== HOME ? together.place : "", characterId: cid, who: ch?.name || "Velo", appearance: ch?.appearance || "", refs, romantic, explicitOk: !!ch?.explicit_ok, mood: ch ? mediaMood(ch.traits) : "", offer: !asked, other });
           media.push(m);
-          if (studioHere && ch && m.status !== "failed" && m.status !== "offered") await recordShot(caller.userId, ch.id, studioHere.started_at, m.id, String(m.description || "")).catch(() => {});
+          if (studioHere && ch && m.status !== "failed" && m.status !== "offered") { await recordShot(caller.userId, ch.id, studioHere.started_at, m.id, String(m.description || "")).catch(() => {}); await studioVisitor(caller.userId, [ch.id], studioHere.started_at, [String(m.description || "")], String(opts.name || "")).catch(() => null); }
           if (m.status === "failed") throw new MediaError("The picture service wouldn't make that one. Say so briefly and offer something else.");
           if (m.status === "offered") return { ok: true, offered: true, tell_them: "Offered — they'll see an Accept / No thanks button. Ask casually if they'd like it (don't say it's sent or on its way), then keep talking." };
           return { ok: true, tell_them: `It's on its way (${m.kind === "image" ? "about a minute" : "a few minutes"}); it'll show up on their screen by itself when ready. Mention you're sending it, then keep the conversation going.` };

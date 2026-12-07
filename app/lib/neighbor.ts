@@ -86,11 +86,11 @@ export async function closeEnough(userId: string, c: Character): Promise<boolean
 }
 
 /** A decent hour where she is (she's up until about 1am), and she isn't at work, in class, away or poorly. */
-export async function free(userId: string, c: Character): Promise<boolean> {
+export async function free(userId: string, c: Character, allowWork = false): Promise<boolean> {
   const tz = isValidTimeZone(c.time_zone) ? c.time_zone : "America/Chicago";
   const { hour } = zonedParts(Date.now(), tz);
   if (hour >= 1 && hour < 9) return false; // between 1am and 9am nobody's knocking
-  if (workNow(c, tz, Date.now(), await offToday(userId, c.id, tz).catch(() => false), c.id).atWork) return false;
+  if (!allowWork && workNow(c, tz, Date.now(), await offToday(userId, c.id, tz).catch(() => false), c.id).atWork) return false;
   if (await awayFor(userId, c.id).catch(() => null)) return false;
   if (await sickFor(userId, c.id).catch(() => null)) return false;
   if (await soreFor(userId, c.id).catch(() => null)) return false; // 💔 not while something's still sitting with her
