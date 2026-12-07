@@ -498,7 +498,14 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
         setBusy(false);
       }} />}
       {planOpen && <DmPlanSheet who="the group" busy={planBusy} err={planErr} onClose={() => setPlanOpen(false)} onSave={savePlan} />}
-      <DmPlanBar plans={plans} onChange={pid => setPlans(l => l.filter(x => x.id !== pid))} call={(pid, status) => api("/api/groups", { action: "plan.set", id: group.id, planId: pid, status })} />
+      <DmPlanBar onStart={async p => {
+        try {
+          const r = await api<{ group: Group }>("/api/groups", { action: "plan.start", id: group.id, planId: p.id, today: ymd(), name });
+          setGroup(g => ({ ...g, ...r.group }));
+          await api<{ messages: Msg[] }>("/api/groups", { action: "messages", id: group.id }).then(x => setMsgs(x.messages)).catch(() => {});
+          unsaved.current++; return true;
+        } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't start it."); return false; }
+      }} plans={plans} onChange={pid => setPlans(l => l.filter(x => x.id !== pid))} call={(pid, status) => api("/api/groups", { action: "plan.set", id: group.id, planId: pid, status })} />
       {photoSheet && <GroupPhotoSheet studio={studioMode} group={group} members={members} name={name} brains={brains} onClose={() => setPhotoSheet(false)}
         onMade={added => { setMsgs(m => [...(m || []), ...added]); setPhotoSheet(false); unsaved.current++; }} />}
       {peek && <GroupPeekSheet group={group} members={members} name={name} brains={brains} onClose={() => setPeek(false)} onMade={added => { setMsgs(m => [...(m || []), ...added]); setPeek(false); }} />}
