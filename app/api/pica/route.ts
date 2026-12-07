@@ -67,6 +67,18 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ plan, ...(await dmSend(me, id, say)) });
         } catch (e) { if (e instanceof PlanError || e instanceof DmError) return bad(e.message); throw e; }
       }
+      // ▶ The day has come: tell her it's time (she answers in her own voice) and the plan is done.
+      case "dm.plan.start": {
+        if (!UUID.test(id)) return bad("Unknown account.");
+        if (!allow(`pica-dm:${me}`, [{ ms: 60_000, max: 15 }, { ms: 86_400_000, max: 600 }])) return bad("Slow down a little — try again in a bit.", 429);
+        const [p] = await sql()`select id, title, details, kind from pica_dm_plans where id = ${String(b.planId || "")} and user_id = ${me} and account_id = ${id} and status = 'planned' and day <= ${String(b.today || "")}::date`.catch(() => []);
+        if (!p) return bad("That plan can't be started yet.");
+        try {
+          const out = await dmSend(me, id, `📅 It's the day — ${p.title}.${p.details ? ` ${p.details}` : ""} ${p.kind === "video" ? "Calling you now." : "I'm here!"}`);
+          await setDmPlan(me, String(p.id), "done");
+          return NextResponse.json(out);
+        } catch (e) { if (e instanceof DmError) return bad(e.message); throw e; }
+      }
       case "dm.plan.set": return (await setDmPlan(me, String(b.planId || ""), b.status === "done" ? "done" : "skipped")) ? NextResponse.json({ ok: true }) : bad("That plan wasn't found.");
       case "dm.threads": return NextResponse.json({ threads: await dmThreads(me) });
       case "dm.open": return UUID.test(id) ? NextResponse.json(await dmOpen(me, id)) : bad("Unknown account.");
