@@ -323,7 +323,18 @@ export async function POST(req: NextRequest) {
       case "post": {
         if (!allow(`pica-p:${me}`, [{ ms: 60_000, max: 3 }, { ms: 86_400_000, max: 30 }])) return bad("That's a lot of posts — try again in a bit.", 429);
         if (String(b.photo || "").trim() && !mediaReady()) return bad("Photos aren't set up yet.");
-        return NextResponse.json({ id: await picaPost(me, String(b.caption || ""), String(b.photo || ""), b.useMyPhotos === true, String(b.withId || ""), UUID.test(String(b.mediaId || "")) ? String(b.mediaId) : "", /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "") });
+        // 🙋 A gallery picture of one of your characters (peeks and ICU shots too): she's asked before it goes up on your Picagram.
+        const mid = UUID.test(String(b.mediaId || "")) ? String(b.mediaId) : "";
+        const pic = mid ? await pictureOf(me, mid).catch(() => null) : null;
+        const idsOf = (v: unknown) => (Array.isArray(v) ? v.map(String) : [] as string[]);
+        const over = idsOf(b.overrideIds);
+        const [uu] = await sql()`select name from users where id = ${me}`;
+        if (pic && !pic.shoot && pic.characterId && !over.includes(pic.characterId) && !idsOf(b.agreedIds).includes(pic.characterId)) {
+          const answers = await askToPost(me, [pic.characterId], { mediaId: mid, description: pic.description, studio: "", fee: 0, personName: String(uu?.name || ""), peek: pic.peek, pica: true });
+          if (answers.some(v => !v.ok)) return NextResponse.json({ posted: false, answers });
+        }
+        if (pic?.characterId && over.includes(pic.characterId)) await postedAnyway(me, pic.characterId, { description: pic.description, studio: "", personName: String(uu?.name || ""), peek: pic.peek, pica: true, theirLine: String((b.theirLines as Record<string, unknown> | undefined)?.[pic.characterId] || "").slice(0, 200) });
+        return NextResponse.json({ posted: true, id: await picaPost(me, String(b.caption || ""), String(b.photo || ""), b.useMyPhotos === true, String(b.withId || ""), UUID.test(String(b.mediaId || "")) ? String(b.mediaId) : "", /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "") });
       }
       // 🏢 Post any picture from your gallery as professional work from your agency (days after the shoot is fine).
       case "pro.state": return NextResponse.json({ studio: await studioName(me), wallet: await walletFor(me) });
