@@ -7,12 +7,15 @@ import { writeText } from "./llm";
 import { brainForCharacter } from "./whichBrain";
 import { getCharacterFor, type Character } from "./characters";
 import { cleanTraits } from "./traits";
+import { brainFor } from "./whichBrain";
 import { studioName, payModels, BizError, MAX_FEE } from "./shootBiz";
 
 let ready: Promise<void> | null = null;
 const ensure = () => (ready ??= (async () => {
   await sql()`create table if not exists pica_castings (id uuid primary key default gen_random_uuid(), user_id uuid not null, post_id uuid, title text not null, attire text not null default '', details text not null default '', fee int not null default 0, boldness int not null default 3, created_at timestamptz not null default now())`;
-  await sql()`create table if not exists pica_casting_apps (id uuid primary key default gen_random_uuid(), casting_id uuid not null, user_id uuid not null, character_id uuid not null, decision text not null, reason text not null default '', status text not null default 'applied', paid boolean not null default false, created_at timestamptz not null default now())`;
+  await sql()`create table if not exists pica_casting_apps (id uuid primary key default gen_random_uuid(), casting_id uuid not null, user_id uuid not null, character_id uuid, decision text not null, reason text not null default '', status text not null default 'applied', paid boolean not null default false, created_at timestamptz not null default now())`;
+  await sql()`alter table pica_casting_apps alter column character_id drop not null`;
+  await sql()`alter table pica_casting_apps add column if not exists account_id uuid`;
 })().catch(() => { ready = null; }));
 
 export const BOLD_LABELS = ["fully modest", "modest", "casual and covered", "everyday fashion", "fitted and stylish", "swimwear / athletic", "swimwear, a bit daring", "daring", "very daring", "bold", "boldest (still tasteful)"];
@@ -75,28 +78,49 @@ export async function createCasting(userId: string, input: CastIn, personName = 
       await say(userId, c.id, `📣 You saw ${agency}'s casting call on Pica — "${call.title}" (look: ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness]}; pay: ${call.fee ? money(call.fee) : "none"}) — and you signed up for it. ${personName || "They"} runs the agency, and you don't know yet whether you're booked. You said: "${reason}"`);
     }
   }));
-  return { postId: String(post.id), castingId: String(row.id), signed, passed: chars.length - signed };
+  // 🌐 Pica people (accounts that aren't one of your characters yet) answer too — up to six, deciding the same way.
+  const accts = await sql()`select id, name, bio, personality, traits from pica_accounts where user_id = ${userId} and character_id is null order by random() limit 6`.catch(() => []);
+  let aTotal = 0;
+  await Promise.all(accts.map(async a => {
+    const yes = wouldApply(a.traits, call);
+    const raw = await writeText(await brainFor(userId), `You are ${a.name}, a regular person on a photo-sharing app. ${a.personality || a.bio || ""}
+You just saw a casting call from ${agency}, a modeling agency: "${call.title}" — the look is ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness]}, paying ${call.fee ? money(call.fee) : "nothing"}. You decided to ${yes ? "SIGN UP" : "PASS"}. Write what you'd message the agency in ONE short line (under 140 characters), in your own voice. No quotation marks. Output only the line.`,
+      "Write your line.", 80, { ms: 15_000 }).catch(() => "");
+    const reason = scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
+    await sql()`insert into pica_casting_apps (casting_id, user_id, account_id, decision, reason) values (${row.id}, ${userId}, ${a.id}, ${yes ? "yes" : "no"}, ${reason})`;
+    aTotal++;
+    if (yes) {
+      signed++;
+      await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.id}, 'assistant', ${`Hi! I saw your casting call for "${call.title}". ${reason}`.slice(0, 1000)})`.catch(() => {});
+    }
+  }));
+  return { postId: String(post.id), castingId: String(row.id), signed, passed: chars.length + aTotal - signed };
 }
 
-export type App = { id: string; characterId: string; name: string; portrait: string | null; decision: "yes" | "no"; reason: string; status: string; paid: boolean };
+export type App = { id: string; characterId: string | null; accountId: string | null; name: string; portrait: string | null; decision: "yes" | "no"; reason: string; status: string; paid: boolean };
 
 export async function castingFor(userId: string, postId: string): Promise<{ casting: CastTag; apps: App[] } | null> {
   await ensure();
   const [c] = await sql()`select id, title, attire, fee, boldness from pica_castings where post_id = ${postId} and user_id = ${userId}`;
   if (!c) return null;
-  const rows = await sql()`select a.id, a.character_id, a.decision, a.reason, a.status, a.paid, ch.name, f.url as portrait
-    from pica_casting_apps a join chat_characters ch on ch.id = a.character_id left join velo_files f on f.id = ch.portrait_file_id
-    where a.casting_id = ${c.id} and a.user_id = ${userId} order by (a.decision = 'yes') desc, ch.name`;
-  const apps = rows.map(r => ({ id: String(r.id), characterId: String(r.character_id), name: String(r.name), portrait: r.portrait ? String(r.portrait) : null, decision: r.decision === "yes" ? "yes" as const : "no" as const, reason: String(r.reason || ""), status: String(r.status), paid: !!r.paid }));
+  const rows = await sql()`select a.id, a.character_id, a.account_id, a.decision, a.reason, a.status, a.paid, coalesce(ch.name, ac.name) as name, coalesce(f.url, af.url) as portrait
+    from pica_casting_apps a left join chat_characters ch on ch.id = a.character_id left join velo_files f on f.id = ch.portrait_file_id
+      left join pica_accounts ac on ac.id = a.account_id left join velo_media am on am.id = ac.avatar_media_id left join velo_files af on af.id = am.file_id
+    where a.casting_id = ${c.id} and a.user_id = ${userId} order by (a.decision = 'yes') desc, name`;
+  const apps = rows.map(r => ({ id: String(r.id), characterId: r.character_id ? String(r.character_id) : null, accountId: r.account_id ? String(r.account_id) : null, name: String(r.name), portrait: r.portrait ? String(r.portrait) : null, decision: r.decision === "yes" ? "yes" as const : "no" as const, reason: String(r.reason || ""), status: String(r.status), paid: !!r.paid }));
   return { casting: { id: String(c.id), title: String(c.title), attire: String(c.attire), fee: Number(c.fee), boldness: Number(c.boldness), signed: apps.filter(a => a.decision === "yes").length }, apps };
 }
 
 /** ✅ Book one who signed up: she's told she got it. */
 export async function bookApplicant(userId: string, appId: string, personName = ""): Promise<boolean> {
   await ensure();
-  const [a] = await sql()`update pica_casting_apps set status = 'booked' where id = ${appId} and user_id = ${userId} and decision = 'yes' and status = 'applied' returning character_id, casting_id`;
+  const [a] = await sql()`update pica_casting_apps set status = 'booked' where id = ${appId} and user_id = ${userId} and decision = 'yes' and status = 'applied' returning character_id, account_id, casting_id`;
   if (!a) return false;
   const [c] = await sql()`select title, fee from pica_castings where id = ${a.casting_id}`;
+  if (!a.character_id) {
+    await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.account_id}, 'assistant', ${`Just saw I'm booked for "${c?.title}"${Number(c?.fee) ? ` — ${money(Number(c.fee))}` : ""}! So excited. When do you want me?`})`.catch(() => {});
+    return true;
+  }
   await say(userId, String(a.character_id), `📣 You're booked! ${personName || "They"} picked you for "${c?.title}" at ${await studioName(userId)}${Number(c?.fee) ? ` — it pays ${money(Number(c.fee))}` : ""}. React the way you really would.`);
   return true;
 }
@@ -104,10 +128,18 @@ export async function bookApplicant(userId: string, appId: string, personName = 
 /** 💵 Pay a booked model the casting call's fee. */
 export async function payApplicant(userId: string, appId: string, personName = ""): Promise<number> {
   await ensure();
-  const [a] = await sql()`select a.character_id, a.status, a.paid, c.fee, c.title from pica_casting_apps a join pica_castings c on c.id = a.casting_id where a.id = ${appId} and a.user_id = ${userId}`;
+  const [a] = await sql()`select a.character_id, a.account_id, a.status, a.paid, c.fee, c.title from pica_casting_apps a join pica_castings c on c.id = a.casting_id where a.id = ${appId} and a.user_id = ${userId}`;
   if (!a || a.status !== "booked") throw new BizError("Book her first.");
   if (a.paid) throw new BizError("She's already been paid for this one.");
   if (Number(a.fee) <= 0) throw new BizError("This casting call doesn't pay anything.");
+  if (!a.character_id) {
+    const [ac] = await sql()`select id, name from pica_accounts where id = ${a.account_id} and user_id = ${userId}`;
+    if (!ac) throw new BizError("They weren't found.");
+    const t = await payModels(userId, [{ id: String(ac.id), name: String(ac.name) }], Number(a.fee), await studioName(userId), personName, true);
+    await sql()`update pica_casting_apps set paid = true where id = ${appId}`;
+    await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${ac.id}, 'assistant', ${`Got the payment — thank you!! 🙏`})`.catch(() => {});
+    return t;
+  }
   const ch = await getCharacterFor(userId, String(a.character_id));
   if (!ch) throw new BizError("She wasn't found.");
   const total = await payModels(userId, [{ id: ch.id, name: ch.name }], Number(a.fee), await studioName(userId), personName);

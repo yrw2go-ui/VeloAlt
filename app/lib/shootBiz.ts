@@ -42,7 +42,7 @@ export type Model = { id: string; name: string };
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 /** 💵 Pay each model the fee out of your spending money (all or nothing), and tell each of them. */
-export async function payModels(userId: string, models: Model[], fee: number, studio: string, personName = ""): Promise<number> {
+export async function payModels(userId: string, models: Model[], fee: number, studio: string, personName = "", quiet = false): Promise<number> {
   const per = Math.round(Number(fee) || 0);
   if (per <= 0 || !models.length) return 0;
   if (per > MAX_FEE) throw new BizError(`That's more than ${money(MAX_FEE)} a model.`);
@@ -54,7 +54,7 @@ export async function payModels(userId: string, models: Model[], fee: number, st
   if (!ok) throw new BizError("Not enough spending money for that.");
   for (const m of models) {
     await sql()`insert into chat_model_pay (user_id, character_id, amount, studio) values (${userId}, ${m.id}, ${per}, ${studio})`;
-    await say(userId, m.id, `💵 ${personName || "They"} paid you ${money(per)} for modeling in the shoot${studio ? ` for ${studio}` : ""}. It's a paid gig — react the way you really would about being paid for it.`);
+    if (!quiet) await say(userId, m.id, `💵 ${personName || "They"} paid you ${money(per)} for modeling in the shoot${studio ? ` for ${studio}` : ""}. It's a paid gig — react the way you really would about being paid for it.`);
   }
   return total;
 }
