@@ -9,6 +9,7 @@ import { dropThoughts, noJargon } from "./lib/text";
 import { timeZone } from "./lib/tz";
 import { confirmAsk } from "./lib/dialog";
 import { PlacePhotoPick } from "./placepick";
+import { ShootBizSheet } from "./shootbiz";
 import { EditSheet } from "./edit";
 import { CharacterFace, type Character } from "./characters";
 import { stamp } from "./lib/when";
@@ -610,6 +611,7 @@ function GroupPhotoSheet({ studio, group, members, name, brains, onClose, onMade
   const [keep, setKeep] = useState<StudioKeep>({ bg: true, attire: true, look: true });
   const [shots, setShots] = useState(0);
   const [place, setPlace] = useState(""); // 📍 this shot's location
+  const [biz, setBiz] = useState(false); // 📸 post to Pica / pay the models
   useEffect(() => { if (studio) api<{ shots: number }>("/api/groups", { action: "studio.state", id: group.id }).then(r => setShots(r.shots)).catch(() => {}); }, [studio, group.id]);
   const picked = ids.length + (withMe ? 1 : 0);
   const full = picked >= 3;
@@ -636,7 +638,11 @@ function GroupPhotoSheet({ studio, group, members, name, brains, onClose, onMade
       <div className="card" onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 560, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, display: "flex", flexDirection: "column", gap: 10, padding: 14 }}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div style={{ fontWeight: 800, fontSize: 17 }}>{studio ? "📷 Photo set" : "📸 A photo"}</div>
-          <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
+          <div className="row" style={{ gap: 6 }}>
+            {studio && shots > 0 && <button className="ghost" onClick={() => setBiz(true)} data-testid="group-studio-biz" style={{ padding: "4px 10px", fontSize: 12 }}>📸 Post / pay</button>}
+            <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
+          </div>
+          {biz && <ShootBizSheet scope={{ groupId: group.id }} onClose={() => setBiz(false)} />}
         </div>
         <div className="muted" style={{ fontSize: 12 }}>
           Who&apos;s in it? Up to three, counting you. {group.in_person_place != null
