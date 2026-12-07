@@ -35,7 +35,7 @@ export async function askToPost(userId: string, modelIds: string[], a: { mediaId
     const ask = `📸 ${a.personName || "They"} asked if ${a.studio} can post a photo of you on Pica as professional modeling work${fee ? `, paying you ${money(fee)}` : ""}.${a.description ? ` The photo: ${a.description}` : ""} It's your call — your answer decides whether it goes up.`;
     const raw = await writeText(await brainForCharacter(c.id), `You are ${c.name}. ${c.personality || ""}
 ${a.personName || "Someone you know"} runs a modeling studio, ${a.studio}. ${a.personName || "They"} wants to post a photo of you on a public photo app as professional work${fee ? `, and would pay you ${money(fee)}` : ", unpaid"}.${a.description ? ` What the photo is: "${a.description}".` : " You haven't been told what's in the photo."}
-Decide for yourself, like you really would: you can say yes, or say no if you'd be uncomfortable, if you don't know what's in it, or if you'd want to see it first. Your sliders (0-10): love ${t.love}, trust ${t.trust}, flirty ${t.flirty}, suggestive ${t.suggestive}, coldness ${t.coldness}.
+Decide for yourself, like you really would: you can say yes, or say no if you'd be uncomfortable, if you don't know what's in it, or if you'd want to see it first. The money matters the way it would to you: for some people a good fee tips a maybe into a yes, a small one barely counts, and some feel it's insulting to be paid to be shown off if they'd said no anyway. Your sliders (0-10): love ${t.love}, trust ${t.trust}, flirty ${t.flirty}, suggestive ${t.suggestive}, coldness ${t.coldness}.
 Answer with exactly one line starting with YES: or NO:, then what you'd text back, in your own voice (under 160 characters).`,
       "Your answer.", 90, { ms: 15_000 }).catch(() => "");
     const m = raw.replace(/\s+/g, " ").trim().match(/^\W*(YES|NO)\W*[:\-–]?\s*(.*)$/i);
@@ -51,13 +51,13 @@ Answer with exactly one line starting with YES: or NO:, then what you'd text bac
 
 /** 💔 You posted it after she said no. She reacts in her own voice, and how much it hurts depends on who she is and what the picture is:
  *  trust and happiness drop (a step at a time, never to nothing), and she remembers it in her chat. */
-export async function postedAnyway(userId: string, id: string, a: { description: string; studio: string; personName: string; theirLine: string }): Promise<{ id: string; name: string; line: string; hurt: number }> {
+export async function postedAnyway(userId: string, id: string, a: { description: string; studio: string; personName: string; theirLine: string; fee?: number }): Promise<{ id: string; name: string; line: string; hurt: number }> {
   const c = await getCharacterFor(userId, id).catch(() => null);
   if (!c) return { id, name: "", line: "", hurt: 0 };
   const t = cleanTraits(c.traits);
   const raw = await writeText(await brainForCharacter(c.id), `You are ${c.name}. ${c.personality || ""}
-${a.personName || "They"} asked to post a photo of you on a public photo app as professional work for ${a.studio}. You said no${a.theirLine ? `: "${a.theirLine}"` : ""}. They posted it anyway.${a.description ? ` What the photo is: "${a.description}".` : ""}
-Decide how much this really hurts you, from 0 (you honestly don't mind) to 10 (it's a real betrayal), from who you are and what that photo is — some people shrug, some are crushed. Your sliders (0-10): love ${t.love}, trust ${t.trust}, coldness ${t.coldness}, moody ${t.moody}, sarcasm ${t.sarcasm}.
+${a.personName || "They"} asked to post a photo of you on a public photo app as professional work for ${a.studio}. You said no${a.theirLine ? `: "${a.theirLine}"` : ""}. They posted it anyway${a.fee ? ` and paid you ${money(Math.round(a.fee))} for it` : ", and you were not paid"}.${a.description ? ` What the photo is: "${a.description}".` : ""}
+Decide how much this really hurts you, from 0 (you honestly don't mind) to 10 (it's a real betrayal), from who you are and what that photo is — some people shrug, some are crushed. The money counts the way it would to you: for some a real payment takes the edge off, for others being paid after saying no makes it feel worse, like being bought. Your sliders (0-10): love ${t.love}, trust ${t.trust}, coldness ${t.coldness}, moody ${t.moody}, sarcasm ${t.sarcasm}.
 Answer with one line: a number 0-10, a colon, then what you'd text them, in your own voice (under 180 characters).`,
     "Your reaction.", 100, { ms: 15_000 }).catch(() => "");
   const m = raw.replace(/\s+/g, " ").trim().match(/^\W*(\d{1,2})\W*[:\-–]?\s*(.*)$/);

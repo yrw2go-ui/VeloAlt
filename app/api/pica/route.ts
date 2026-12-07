@@ -338,7 +338,7 @@ export async function POST(req: NextRequest) {
           if (verdicts.some(v => !v.ok)) return NextResponse.json({ posted: false, answers: verdicts });
           const r = await postShoot(me, { mediaId: String(b.mediaId || ""), caption: String(b.caption || ""), studio: String(b.studio || ""), models, fee: Math.max(0, Math.round(Number(b.fee) || 0)), personName: String(u?.name || "") });
           // 💔 They said no and you posted anyway: it costs you with each of them.
-          const hurt = await Promise.all(overrode.map((x: string) => postedAnyway(me, x, { description: pic.description, studio, personName: String(u?.name || ""), theirLine: String(b.theirLines?.[x] || "").slice(0, 200) })));
+          const hurt = await Promise.all(overrode.map((x: string) => postedAnyway(me, x, { description: pic.description, studio, personName: String(u?.name || ""), fee: fee0, theirLine: String(b.theirLines?.[x] || "").slice(0, 200) })));
           return NextResponse.json({ posted: true, ...r, answers: verdicts, hurt, wallet: await walletFor(me) });
         } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
