@@ -1088,9 +1088,9 @@ export function FileThumb({ f, size }: { f: { url: string; thumb?: string | null
  * 📸 A picture you asked her for: you see exactly what's going to the picture service first, the
  * same as a peek. Send it as it is, change a line, or drop it.
  */
-type StudioKeep = { bg: boolean; attire: boolean; look: boolean };
+export type StudioKeep = { bg: boolean; attire: boolean; look: boolean };
 /** 📷 After the first shot: keep its background, attire and jewelry, makeup and hair — each can be turned off. */
-function StudioKeepBoxes({ keep, onChange }: { keep: StudioKeep; onChange: (k: StudioKeep) => void }) {
+export function StudioKeepBoxes({ keep, onChange }: { keep: StudioKeep; onChange: (k: StudioKeep) => void }) {
   const box = (k: keyof StudioKeep, label: string) => (
     <label className="row" style={{ gap: 10, fontSize: 13 }}>
       <input type="checkbox" checked={keep[k]} onChange={e => onChange({ ...keep, [k]: e.target.checked })} data-testid={`studio-keep-${k}`} style={{ width: 20, height: 20, flexShrink: 0 }} />

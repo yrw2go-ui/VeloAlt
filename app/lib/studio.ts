@@ -78,3 +78,10 @@ export async function studioDraft(userId: string, ch: Character, adult: boolean,
   const text = raw.replace(/\s+/g, " ").trim();
   return (text || `${ch.name} posing in the photo studio${us ? " with me" : ""}, soft studio lighting, looking at the camera`).slice(0, 380);
 }
+
+/** 👥 The group's studio session: it starts when they all came together in person, and the shots are kept under the group. */
+export async function groupStudio(userId: string, g: { id: string; in_person_place?: string | null }): Promise<string | null> {
+  if (!isStudioPlace(g.in_person_place)) return null;
+  const [m] = await sql()`select created_at::text as at from chat_group_messages where group_id = ${g.id} and user_id = ${userId} and content like '🧍 Together in person%' order by created_at desc limit 1`.catch(() => []);
+  return m?.at ? String(m.at) : null;
+}

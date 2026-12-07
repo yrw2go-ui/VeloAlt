@@ -12,7 +12,7 @@ import { EditSheet } from "./edit";
 import { CharacterFace, type Character } from "./characters";
 import { stamp } from "./lib/when";
 import { BRAIN_OPTIONS } from "./lib/brainOptions";
-import { SceneSheet, Selectable, GalleryPicker, type SceneClockChoice } from "./chat";
+import { SceneSheet, Selectable, GalleryPicker, StudioKeepBoxes, type StudioKeep, type SceneClockChoice } from "./chat";
 import { MediaView, ReactionBar, type Media } from "./media";
 import { MentionPicker, putName } from "./mention";
 import { StarButton, tapStar } from "./star";
@@ -51,6 +51,7 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
   const [privateTo, setPrivateTo] = useState<Character | null>(null);
   const [pickingPrivate, setPickingPrivate] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false); // ➕ the composer's menu
+  const [studioMode, setStudioMode] = useState(false); // 📷 the photo set
   const [photoSheet, setPhotoSheet] = useState(false); // 📸 a photo in the group
   const [pickGallery, setPickGallery] = useState(false); // 🖼️ a picture out of your gallery
   // 🧍 Together in person: the same thing a one-to-one does, for everyone here at once.
@@ -395,8 +396,11 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
                 <button type="button" role="menuitem" data-testid="group-private-open" onClick={() => { setMoreOpen(false); setPickingPrivate(true); }}
                   style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", cursor: "pointer", fontSize: 14 }}>🔒 Private message…</button>
                 {/* 📸 A photo of some of them, or of them and you. */}
-                <button type="button" role="menuitem" data-testid="group-photo-open" onClick={() => { setMoreOpen(false); setPhotoSheet(true); }}
+                <button type="button" role="menuitem" data-testid="group-photo-open" onClick={() => { setMoreOpen(false); setStudioMode(false); setPhotoSheet(true); }}
                   style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", cursor: "pointer", fontSize: 14 }}>📸 A photo</button>
+                {/* 📷 The photo set: only when you're all in the studio together. */}
+                {/\bstudio\b/i.test(group.in_person_place || "") && <button type="button" role="menuitem" data-testid="group-studio-open" onClick={() => { setMoreOpen(false); setStudioMode(true); setPhotoSheet(true); }}
+                  style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", cursor: "pointer", fontSize: 14 }}>📷 Photo set</button>}
                 {/* 🖼️ A picture you already have: it goes in with the words it was saved with, so they know what it is. */}
                 <button type="button" role="menuitem" data-testid="group-gallery-open" onClick={() => { setMoreOpen(false); setPickGallery(true); }}
                   style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", cursor: "pointer", fontSize: 14 }}>🖼️ Share a picture</button>
@@ -472,7 +476,7 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
         } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't share that."); }
         setBusy(false);
       }} />}
-      {photoSheet && <GroupPhotoSheet group={group} members={members} name={name} brains={brains} onClose={() => setPhotoSheet(false)}
+      {photoSheet && <GroupPhotoSheet studio={studioMode} group={group} members={members} name={name} brains={brains} onClose={() => setPhotoSheet(false)}
         onMade={added => { setMsgs(m => [...(m || []), ...added]); setPhotoSheet(false); unsaved.current++; }} />}
       {peek && <GroupPeekSheet group={group} members={members} name={name} brains={brains} onClose={() => setPeek(false)} onMade={added => { setMsgs(m => [...(m || []), ...added]); setPeek(false); }} />}
     </div>
@@ -589,7 +593,7 @@ function GroupPeekSheet({ group, members, name, brains, onClose, onMade }: { gro
  * description. It starts blank: tap ✍️ Write it for one written from the chat, or just type your
  * own. Whatever the box says is what the picture is made from, word for word.
  */
-function GroupPhotoSheet({ group, members, name, brains, onClose, onMade }: { group: Group; members: Character[]; name: string; brains: string[]; onClose: () => void; onMade: (added: Msg[]) => void }) {
+function GroupPhotoSheet({ studio, group, members, name, brains, onClose, onMade }: { studio?: boolean; group: Group; members: Character[]; name: string; brains: string[]; onClose: () => void; onMade: (added: Msg[]) => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [ids, setIds] = useState<string[]>(members[0] ? [members[0].id] : []);
   // 📨 Whose photo it is when it lands in the chat — one of the ones in it, so the others have
@@ -601,6 +605,10 @@ function GroupPhotoSheet({ group, members, name, brains, onClose, onMade }: { gr
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const [writer, setWriter] = useState(() => { const b = members[0]?.brain; return b && b !== "claude" ? b : ""; });
+  // 📷 On set: after the first shot, keep its background / attire / look — each can be turned off.
+  const [keep, setKeep] = useState<StudioKeep>({ bg: true, attire: true, look: true });
+  const [shots, setShots] = useState(0);
+  useEffect(() => { if (studio) api<{ shots: number }>("/api/groups", { action: "studio.state", id: group.id }).then(r => setShots(r.shots)).catch(() => {}); }, [studio, group.id]);
   const picked = ids.length + (withMe ? 1 : 0);
   const full = picked >= 3;
   const toggle = (id: string) => setIds(p => {
@@ -616,7 +624,7 @@ function GroupPhotoSheet({ group, members, name, brains, onClose, onMade }: { gr
   };
   const go = async () => {
     setLoading(true); setErr("");
-    try { onMade((await api<{ added: Msg[] }>("/api/groups", { action: "photo", id: group.id, ids, withMe, from, description: desc })).added); }
+    try { onMade((await api<{ added: Msg[] }>("/api/groups", { action: "photo", id: group.id, ids, withMe, from, description: desc, ...(studio ? { studio: keep } : {}) })).added); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't make it."); setLoading(false); }
   };
   const chip = (on: boolean) => ({ display: "flex", alignItems: "center", gap: 6, padding: "4px 10px 4px 4px", borderRadius: 999, cursor: "pointer", fontSize: 13, fontWeight: 700,
@@ -625,7 +633,7 @@ function GroupPhotoSheet({ group, members, name, brains, onClose, onMade }: { gr
     <div role="dialog" aria-modal="true" data-testid="group-photo-sheet" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 3000 }} onClick={onClose}>
       <div className="card" onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 560, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, display: "flex", flexDirection: "column", gap: 10, padding: 14 }}>
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <div style={{ fontWeight: 800, fontSize: 17 }}>📸 A photo</div>
+          <div style={{ fontWeight: 800, fontSize: 17 }}>{studio ? "📷 Photo set" : "📸 A photo"}</div>
           <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
         </div>
         <div className="muted" style={{ fontSize: 12 }}>
@@ -662,6 +670,7 @@ function GroupPhotoSheet({ group, members, name, brains, onClose, onMade }: { gr
         </div>
         <textarea value={desc} onChange={e => setDesc(e.target.value)} maxLength={1500} rows={5} aria-label="Photo description" data-testid="group-photo-desc"
           placeholder="…or write the photo yourself: where they are, what they're wearing, what's happening" style={{ resize: "vertical", borderRadius: 12 }} />
+        {studio && shots > 0 && <StudioKeepBoxes keep={keep} onChange={setKeep} />}
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
         <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
           <label className="row muted" style={{ gap: 4, fontSize: 12 }} title="Who writes it">🧠
