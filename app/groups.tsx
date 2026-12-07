@@ -1,5 +1,5 @@
 "use client";
-// 👥 Group chats: you and 2–6 characters in one thread. Each one answers as herself and keeps her own
+// 👥 Group chats: you and 2–8 characters in one thread. Each one answers as herself and keeps her own
 // memory of it. Characters who didn't know each other meet here and get closer the more you all chat.
 import { useEffect, useRef, useState } from "react";
 import { useBack } from "./lib/back";
@@ -444,7 +444,7 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               {chars.filter(c => !members.some(m => m.id === c.id)).map(c => {
                 const on = bringSheet.ids.includes(c.id);
-                const full = !on && members.length + bringSheet.ids.length >= 6;
+                const full = !on && members.length + bringSheet.ids.length >= 8;
                 return (
                   <button key={c.id} type="button" disabled={full} data-testid={`bring-who-${c.name}`} aria-pressed={on}
                     onClick={() => setBringSheet(s => (s ? { ...s, ids: on ? s.ids.filter(x => x !== c.id) : [...s.ids, c.id] } : s))}
@@ -479,14 +479,14 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
   );
 }
 
-/** Pick 2–6 characters (and an optional name) for a new group. */
+/** Pick 2–8 characters (and an optional name) for a new group. */
 export function GroupMaker({ chars, name, onClose, onMade }: { chars: Character[]; name: string; onClose: () => void; onMade: (g: Group) => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [pick, setPick] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const toggle = (id: string) => setPick(p => (p.includes(id) ? p.filter(x => x !== id) : p.length >= 6 ? p : [...p, id]));
+  const toggle = (id: string) => setPick(p => (p.includes(id) ? p.filter(x => x !== id) : p.length >= 8 ? p : [...p, id]));
   const make = async () => {
     setBusy(true); setErr("");
     try { onMade((await api<{ group: Group }>("/api/groups", { action: "create", memberIds: pick, title, name })).group); }
@@ -499,7 +499,7 @@ export function GroupMaker({ chars, name, onClose, onMade }: { chars: Character[
           <div style={{ fontWeight: 800, fontSize: 17 }}>👥 New group chat</div>
           <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
         </div>
-        <div className="muted" style={{ fontSize: 12 }}>Pick 2–6 characters. Anyone who doesn&apos;t know each other yet meets here and starts as an acquaintance; the more you all chat, the closer they get.</div>
+        <div className="muted" style={{ fontSize: 12 }}>Pick 2–8 characters. Anyone who doesn&apos;t know each other yet meets here and starts as an acquaintance; the more you all chat, the closer they get.</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {chars.map(c => (
             <button key={c.id} type="button" onClick={() => toggle(c.id)} aria-pressed={pick.includes(c.id)} data-testid={`group-pick-${c.name}`}
