@@ -308,10 +308,10 @@ export async function dmSendMine(userId: string, accountId: string, mediaId: str
   return { added };
 }
 
-export async function dmMyPhoto(userId: string, accountId: string, description: string): Promise<{ added: Dm[]; note?: string }> {
+export async function dmMyPhoto(userId: string, accountId: string, description: string, placePhotoId = ""): Promise<{ added: Dm[]; note?: string }> {
   const a = await account(userId, accountId);
   const u = await userInfo(userId);
-  const m = await myPhotoMake(userId, description);
+  const m = await myPhotoMake(userId, description, placePhotoId);
   const mine = { ...(await addDm(userId, accountId, "user", "", m.id)), media: m };
   // She sees it and says something back.
   const history = await messages(userId, accountId, 40);
