@@ -113,9 +113,9 @@ function Cake({ c }: { c: Pick<Character, "name" | "birthday" | "time_zone"> }) 
     style={{ opacity: today ? 1 : 0.35, marginRight: 4 }}>🎂</span>;
 }
 
-export function CharacterStrip({ characters, active, admin, openTick = 0, onPick, onNew, onEdit, onGallery, onTheirGallery, onAllPictures, unread = {}, newest = {}, groups = [], activeGroup = null, onPickGroup, onNewGroup, onGroupGallery }: {
+export function CharacterStrip({ characters, active, admin, openTick = 0, onPick, onNew, onEdit, onGallery, onTheirGallery, onVeloGallery, onAllPictures, unread = {}, newest = {}, groups = [], activeGroup = null, onPickGroup, onNewGroup, onGroupGallery }: {
   characters: Character[]; active: string | null; admin: boolean; openTick?: number; onPick: (id: string | null) => void; onNew: () => void; onEdit: (c: Character) => void; onGallery: () => void; unread?: Record<string, number>; newest?: Record<string, string>;
-  onTheirGallery?: (c: Character) => void; onAllPictures?: () => void; onGroupGallery?: (g: Group) => void;
+  onTheirGallery?: (c: Character) => void; onVeloGallery?: () => void; onAllPictures?: () => void; onGroupGallery?: (g: Group) => void;
   groups?: Group[]; activeGroup?: string | null; onPickGroup?: (id: string) => void; onNewGroup?: () => void;
 }) {
   // 📋 One line at the top: who you're talking to, and everything else behind a tap. A row of chips
@@ -174,9 +174,12 @@ export function CharacterStrip({ characters, active, admin, openTick = 0, onPick
           <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
           <div data-testid="who-list" style={{ position: "absolute", left: 12, right: 12, top: "100%", zIndex: 41, maxHeight: "60dvh", overflowY: "auto", display: "flex", flexDirection: "column", gap: 4,
             padding: 8, borderRadius: 14, background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "0 10px 30px rgba(0,0,0,.45)" }}>
-            <button style={row(active === null && !activeGroup)} onClick={() => pick(() => onPick(null))} data-testid="who-velo">
-              <VeloAvatar size={26} /><span style={{ flex: 1 }}>Velo</span><Badge n={active === null ? 0 : unread.velo} />
-            </button>
+            <div className="row" style={{ gap: 6 }}>
+              <button style={{ ...row(active === null && !activeGroup), flex: 1, minWidth: 0 }} onClick={() => pick(() => onPick(null))} data-testid="who-velo">
+                <VeloAvatar size={26} /><span style={{ flex: 1 }}>Velo</span><Badge n={active === null ? 0 : unread.velo} />
+              </button>
+              {onVeloGallery && <button style={pic} onClick={() => pick(() => onVeloGallery())} data-testid="who-gallery-velo" aria-label="Velo's pictures" title="Velo's pictures">🖼️</button>}
+            </div>
             {order.map(c => (
               <div key={c.id} className="row" style={{ gap: 6 }}>
                 <button style={{ ...row(active === c.id), flex: 1, minWidth: 0 }} data-testid={`who-${c.name}`} data-busy={c.busy || undefined} data-ditched={c.ditched ? "yes" : undefined}
