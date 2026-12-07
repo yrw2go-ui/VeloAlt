@@ -360,12 +360,12 @@ Two or three sentences, under 380 characters: where it is, what they're wearing,
 }
 
 /** 📸 Make it, and put it in the group where everyone can see it (a peek is the hidden one). */
-export async function groupPhoto(userId: string, g: Group, ids: string[], withMe: boolean, adult: boolean, description: string, personName = "", fromId = "", studio?: Keep): Promise<GroupMsg[]> {
+export async function groupPhoto(userId: string, g: Group, ids: string[], withMe: boolean, adult: boolean, description: string, personName = "", fromId = "", studio?: Keep, placePhotoId = ""): Promise<GroupMsg[]> {
   const chars = await photoCast(userId, g, ids, withMe);
   // 📷 On set: everyone in the shot has to be here in the studio (the group is together there).
   const session = studio ? await groupStudio(userId, g) : null;
   if (studio && !session) throw new GroupError("You're not all in the studio together.");
-  const sref = session && studio ? await studioRef(userId, g.id, session, studio) : null;
+  const sref = session && studio ? await studioRef(userId, g.id, session, placePhotoId ? { ...studio, bg: false } : studio) : null;
   const desc = scrub(description.replace(/\s+/g, " ").trim()).slice(0, 1500);
   if (desc.length < 10) throw new GroupError("Describe the picture a little more.");
   // 👥 The first one in the picture is the main subject, and `startMedia` puts her at the head of
@@ -395,7 +395,7 @@ export async function groupPhoto(userId: string, g: Group, ids: string[], withMe
   const media = await startMedia(userId, { kind: "image", with_me: true, they_asked: true, description: `${whose}${desc}` },
     { characterId: first?.id || null, who: first?.name || personName || "you", appearance: first?.appearance || "",
       refs: subject,
-      romantic: chars.length ? chars.every(c => romanticFor(c, adult)) : adult, offer: false, other: null, raw: true, ...(withMe ? { mine: true } : {}), people: others.length ? others : undefined, ...(sref ? { studio: sref } : {}) });
+      romantic: chars.length ? chars.every(c => romanticFor(c, adult)) : adult, offer: false, other: null, raw: true, ...(withMe ? { mine: true } : {}), people: others.length ? others : undefined, ...(sref ? { studio: sref } : {}), ...(placePhotoId ? { placePhotoId } : {}) });
   if (session && media.status !== "failed") await recordShot(userId, g.id, session, media.id, desc).catch(() => {});
   // 📨 Whose photo it is. It lands in the thread under her name, so the others answer her about
   // it rather than a picture that arrived from nowhere — and the words you wrote are the caption,
