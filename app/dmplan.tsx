@@ -44,11 +44,11 @@ export function DmPlanSheet({ who, busy, err, onClose, onSave }: { who: string; 
 }
 
 /** What's coming up with her — finish or cancel each. */
-export function DmPlanBar({ plans, onChange }: { plans: DmPlan[]; onChange: (id: string) => void }) {
+export function DmPlanBar({ plans, onChange, call }: { plans: DmPlan[]; onChange: (id: string) => void; call?: (planId: string, status: "done" | "skipped") => Promise<unknown> }) {
   if (!plans.length) return null;
   const set = async (p: DmPlan, status: "done" | "skipped") => {
     if (status === "skipped" && !(await confirmAsk(`Cancel "${p.title}"? Are you sure?`, { yes: "Cancel plan", danger: true }))) return;
-    await api("/api/pica", { action: "dm.plan.set", planId: p.id, status }).catch(() => {});
+    await (call ? call(p.id, status) : api("/api/pica", { action: "dm.plan.set", planId: p.id, status })).catch(() => {});
     onChange(p.id);
   };
   return (

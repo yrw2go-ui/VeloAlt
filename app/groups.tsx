@@ -18,6 +18,7 @@ import { SceneSheet, Selectable, GalleryPicker, StudioKeepBoxes, type StudioKeep
 import { MediaView, ReactionBar, type Media } from "./media";
 import { MentionPicker, putName } from "./mention";
 import { StarButton, tapStar } from "./star";
+import { DmPlanSheet, DmPlanBar, ymd, type DmPlan } from "./dmplan";
 import { useDictation } from "./dictate";
 
 export type Group = { id: string; title: string; member_ids: string[]; updated_at: string; scene_title?: string | null; scene_details?: string | null; in_person_place?: string | null };
@@ -68,6 +69,22 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const unsaved = useRef(0);
+  // 📅 Plans for the whole group.
+  const [planOpen, setPlanOpen] = useState(false);
+  const [plans, setPlans] = useState<DmPlan[]>([]);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planErr, setPlanErr] = useState("");
+  useEffect(() => { api<{ plans: DmPlan[] }>("/api/groups", { action: "plans", id: group.id }).then(r => setPlans(r.plans)).catch(() => {}); }, [group.id]);
+  const savePlan = async (p: { title: string; details: string; day: string; time: string; kind: "video" | "person" }) => {
+    setPlanBusy(true); setPlanErr("");
+    try {
+      const r = await api<{ plan: DmPlan }>("/api/groups", { action: "plan.add", id: group.id, today: ymd(), timeZone: timeZone(), name, ...p });
+      setPlans(l => [...l, r.plan].sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time)));
+      await api<{ messages: Msg[] }>("/api/groups", { action: "messages", id: group.id }).then(x => setMsgs(x.messages)).catch(() => {});
+      setPlanOpen(false); unsaved.current++;
+    } catch (e) { setPlanErr(e instanceof Error ? e.message : "Couldn't save it."); }
+    setPlanBusy(false);
+  };
   // 💬 The characters talking among themselves now and then; anything they send stops it.
   const run = useRef(0);
   const [chatting, setChatting] = useState(false);
@@ -394,6 +411,8 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
                 {!group.scene_title && chars.some(c => !members.some(m => m.id === c.id)) && <button type="button" role="menuitem" data-testid="group-bring-open"
                   onClick={() => { setMoreOpen(false); setBringSheet({ ids: [], place: group.in_person_place || "", busy: false }); }}
                   style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", cursor: "pointer", fontSize: 14 }}>👥 Bring someone along</button>}
+                <button type="button" role="menuitem" data-testid="group-plan-open" onClick={() => { setMoreOpen(false); setPlanErr(""); setPlanOpen(true); }}
+                  style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", cursor: "pointer", fontSize: 14 }}>📅 Make a plan</button>
                 {/* 🔒 A line only one of them sees — and only you see her answer. */}
                 <button type="button" role="menuitem" data-testid="group-private-open" onClick={() => { setMoreOpen(false); setPickingPrivate(true); }}
                   style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", cursor: "pointer", fontSize: 14 }}>🔒 Private message…</button>
@@ -478,6 +497,8 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
         } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't share that."); }
         setBusy(false);
       }} />}
+      {planOpen && <DmPlanSheet who="the group" busy={planBusy} err={planErr} onClose={() => setPlanOpen(false)} onSave={savePlan} />}
+      <DmPlanBar plans={plans} onChange={pid => setPlans(l => l.filter(x => x.id !== pid))} call={(pid, status) => api("/api/groups", { action: "plan.set", id: group.id, planId: pid, status })} />
       {photoSheet && <GroupPhotoSheet studio={studioMode} group={group} members={members} name={name} brains={brains} onClose={() => setPhotoSheet(false)}
         onMade={added => { setMsgs(m => [...(m || []), ...added]); setPhotoSheet(false); unsaved.current++; }} />}
       {peek && <GroupPeekSheet group={group} members={members} name={name} brains={brains} onClose={() => setPeek(false)} onMade={added => { setMsgs(m => [...(m || []), ...added]); setPeek(false); }} />}
