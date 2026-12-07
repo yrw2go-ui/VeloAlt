@@ -2,6 +2,7 @@
 // the rest text), strangers and friends like and comment, and the person can post too. Posts keep
 // coming even on days they don't look. Characters know about it: their own posts (and whether the
 // person saw, liked or commented), the person's posts, and when they're out of town on vacation.
+import { carryDmPlans } from "./picaPlans";
 import { friendsOf } from "./friends";
 import { habitNote } from "./jealousy";
 import { missingSchema, sql } from "./db";
@@ -1184,6 +1185,7 @@ export async function picaBefriend(userId: string, accountId: string, brain?: st
   // Her pictures are hers now (her gallery and references), and she keeps posting as a character.
   if (photos.length) await sql()`update velo_media set character_id = ${c.id} where id = any(${photos.map(p => String(p.id))}::uuid[]) and user_id = ${userId}`;
   await sql()`update pica_accounts set character_id = ${c.id}, followed = true where id = ${accountId}`;
+  await carryDmPlans(userId, accountId, String(c.id));
   // 🧠 Everyone who knows her learns her Picagram name.
   await sql()`insert into velo_memories (user_id, character_id, kind, text) select ${userId}, character_id, 'fact',
       ${`Her name is ${a.name} — on Picagram she's @${a.handle}.`.slice(0, 600)} from velo_media where user_id = ${userId} and id = ${a.avatar_media_id} and character_id is not null`;
