@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { duePlans, setPlanStatus, planNow, planLater, arriving } from "../../lib/plans";
 import { readyIntros, acceptIntro, introWords, declineIntro, IntroError } from "../../lib/intros";
 import { peekAt, draftPeek, draftIcu } from "../../lib/peek";
+import { studioFor, shotsOf, studioRef, recordShot, studioDraft, keepFrom } from "../../lib/studio";
 import { inPersonFor, startInPerson, endInPerson } from "../../lib/inPerson";
 import { atHome, setAtHome, maybeDropIn, waitingDropIn, answerDropIn, ignoreDropIn } from "../../lib/neighbor";
 import { canShe, sickFor, type Answer } from "../../lib/life";
@@ -707,6 +708,39 @@ export async function POST(req: NextRequest) {
       }
       // 📸 The picture they asked her for: they've seen the prompt (and maybe changed it), so it
       // goes to the picture service exactly as it stands, like a peek.
+      // 📷 The photo studio at their house: a shoot in sequence, with the first shot's set, attire and look kept (or not).
+      case "studio.state":
+      case "studio.draft":
+      case "studio.shot": {
+        const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
+        if (!ch) return bad("That character wasn't found.");
+        const stu = await studioFor(me, ch.id);
+        if (b.action === "studio.state") return NextResponse.json({ studio: !!stu, shots: stu ? (await shotsOf(me, ch.id, stu.started_at)).length : 0 });
+        if (!stu) return bad(`You're not in the photo studio with ${ch.name}.`);
+        if (!mediaReady()) return bad("Photos aren't set up yet.");
+        if (!allow(`peek:${me}`, [{ ms: 60_000, max: 10 }, { ms: 86_400_000, max: 300 }])) return NextResponse.json({ error: "That's a lot of shots — try again in a bit." }, { status: 429 });
+        const [u3] = await db`select adult_confirmed_at, name from users where id = ${me}`;
+        const adult = !!u3?.adult_confirmed_at, keep = keepFrom(b), us = b.us === true;
+        try {
+          if (b.action === "studio.draft") return NextResponse.json({ description: await studioDraft(me, ch, adult, writerBrain(b.writer, ch.brain), us, String(b.instructions || ""), keep, stu.started_at) });
+          const text = scrub(String(b.description || "")).replace(/\s+/g, " ").trim().slice(0, 1500);
+          if (text.length < 10) return bad("Describe the shot in a few words first.");
+          const mineRefs = us ? await myRefs(me).catch(() => []) : [];
+          if (us && !mineRefs.length) return bad("There's no photo of you to work from — add one in Settings → About you.");
+          const hers = await referenceUrls(ch);
+          const studio = await studioRef(me, ch.id, stu.started_at, keep).catch(() => null);
+          const media = await startMedia(me, { kind: "image", with_me: true, they_asked: true, description: text },
+            { characterId: ch.id, who: ch.name, appearance: ch.appearance || "", refs: us ? hers.slice(0, 2) : hers, romantic: adult && !!ch.romantic && allowsSuggestive(ch.traits), mood: mediaMood(ch.traits), offer: false, other: null, raw: true,
+              ...(studio ? { studio } : {}), ...(us ? { mine: true, people: [{ name: String(u3?.name || "me"), refs: mineRefs.slice(0, 2), appearance: "" }] } : {}) });
+          if (media.status === "failed") return bad("The picture service wouldn't make that one — try changing the description.");
+          await recordShot(me, ch.id, stu.started_at, media.id, text).catch(() => {});
+          const [row] = await db`insert into velo_messages (user_id, role, content, media_id, character_id) values (${me}, 'assistant', ${mediaNote(media.kind, media.status, media.description, null, media.subject)}, ${media.id}, ${ch.id}) returning id`;
+          return NextResponse.json({ media, messageId: String(row.id) });
+        } catch (e) {
+          if (e instanceof MediaError) return bad(e.message.replace(/ Tell them.*$/, ""));
+          throw e;
+        }
+      }
       case "photo.make": {
         const placePhotoId = /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "";
         const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
@@ -726,8 +760,12 @@ export async function POST(req: NextRequest) {
           if (typeof who === "string") return bad(who);
           other = who;
         }
+        // 📷 In the studio, the picture she sends is the next shot of the shoot.
+        const stu = ch && b.kind !== "video" ? await studioFor(me, ch.id).catch(() => null) : null;
+        const studio = stu && ch && b.studio ? await studioRef(me, ch.id, stu.started_at, keepFrom(b.studio)).catch(() => null) : null;
         const media = await startMedia(me, { kind: b.kind === "video" ? "video" : "image", with_me: b.with_me !== false, they_asked: true, description: text, same_moment: b.same_moment === true },
-          { characterId: ch?.id || null, who: ch?.name || "Velo", appearance: ch?.appearance || "", refs: ch ? await referenceUrls(ch) : [], romantic: adult && !!ch?.romantic && allowsSuggestive(ch?.traits), mood: ch ? mediaMood(ch.traits) : "", offer: false, other, raw: true, ...(placePhotoId ? { placePhotoId } : {}) });
+          { characterId: ch?.id || null, who: ch?.name || "Velo", appearance: ch?.appearance || "", refs: ch ? await referenceUrls(ch) : [], romantic: adult && !!ch?.romantic && allowsSuggestive(ch?.traits), mood: ch ? mediaMood(ch.traits) : "", offer: false, other, raw: true, ...(placePhotoId ? { placePhotoId } : {}), ...(studio ? { studio } : {}) });
+        if (stu && ch && media.kind === "image" && media.status !== "failed") await recordShot(me, ch.id, stu.started_at, media.id, text).catch(() => {});
         const sc = ch ? await activeScene(me, ch.id).catch(() => null) : null;
         if (ch && b.outfit === true && media.kind === "image") await saveOutfit(me, ch.id, sc?.id || null, text, b.outfitAction === true).catch(() => {}); // 👗 the prompt becomes what she's wearing
         const [row] = await db`insert into velo_messages (user_id, role, content, media_id, character_id, scene_id) values (${me}, 'assistant', ${mediaNote(media.kind, media.status, media.description, null, media.subject)}, ${media.id}, ${ch?.id || null}, ${sc?.id || null}) returning id`;
