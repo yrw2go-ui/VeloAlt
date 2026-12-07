@@ -9,6 +9,7 @@ import { MediaError, mediaReady } from "../../lib/media";
 import { createCasting, castingFor, bookApplicant, payApplicant } from "../../lib/casting";
 import { BizError, postShoot, studioName } from "../../lib/shootBiz";
 import { getCharacterFor } from "../../lib/characters";
+import { askToPost, pictureOf } from "../../lib/proConsent";
 import { walletFor } from "../../lib/giftsDb";
 import { dmPlans, addDmPlan, setDmPlan, PlanError } from "../../lib/picaPlans";
 import { dmThreads, dmUnread, dmOpen, dmSend, dmSendPhoto, dmPhotoMake, dmBrain, dmMyPhotoDraft, dmMyPhoto, dmSendMine, DmError, dmDelete, dmEdit } from "../../lib/picaDm";

@@ -1,0 +1,48 @@
+// 🙋 Before a picture of someone goes up on Pica as professional work, she's asked first — told what the
+// picture is (the description it was made from), who's posting it and what it pays — and she answers in her
+// own voice from her own personality. If anyone says no, it doesn't go up.
+import { sql } from "./db";
+import { scrub } from "./secrets";
+import { writeText } from "./llm";
+import { brainForCharacter } from "./whichBrain";
+import { getCharacterFor } from "./characters";
+import { cleanTraits } from "./traits";
+import { BizError, MAX_FEE } from "./shootBiz";
+
+export type Verdict = { id: string; name: string; ok: boolean; line: string };
+const money = (n: number) => `$${n.toLocaleString("en-US")}`;
+
+/** Who this picture was made of, as far as we know — so nobody in it is skipped. */
+export async function pictureOf(userId: string, mediaId: string): Promise<{ description: string; characterId: string | null }> {
+  const [m] = await sql()`select description, prompt, character_id from velo_media where id = ${mediaId} and user_id = ${userId} and status = 'done' and kind = 'image'`.catch(() => []);
+  if (!m) throw new BizError("That picture isn't available.");
+  return { description: scrub(String(m.description || m.prompt || "")).replace(/\s+/g, " ").trim().slice(0, 400), characterId: m.character_id ? String(m.character_id) : null };
+}
+
+const say = (userId: string, characterId: string, role: "user" | "assistant", content: string) =>
+  sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, ${role}, ${content.slice(0, 1500)}, ${characterId})`;
+
+/** She hears about it and answers. Both sides land in her chat. */
+export async function askToPost(userId: string, modelIds: string[], a: { mediaId: string; description: string; studio: string; fee: number; personName: string }): Promise<Verdict[]> {
+  const fee = Math.max(0, Math.min(MAX_FEE, Math.round(Number(a.fee) || 0)));
+  const out: Verdict[] = [];
+  for (const id of modelIds) {
+    const c = await getCharacterFor(userId, id).catch(() => null);
+    if (!c) continue;
+    const t = cleanTraits(c.traits);
+    const ask = `📸 ${a.personName || "They"} asked if ${a.studio} can post a photo of you on Pica as professional modeling work${fee ? `, paying you ${money(fee)}` : ""}.${a.description ? ` The photo: ${a.description}` : ""} It's your call — your answer decides whether it goes up.`;
+    const raw = await writeText(await brainForCharacter(c.id), `You are ${c.name}. ${c.personality || ""}
+${a.personName || "Someone you know"} runs a modeling studio, ${a.studio}. ${a.personName || "They"} wants to post a photo of you on a public photo app as professional work${fee ? `, and would pay you ${money(fee)}` : ", unpaid"}.${a.description ? ` What the photo is: "${a.description}".` : " You haven't been told what's in the photo."}
+Decide for yourself, like you really would: you can say yes, or say no if you'd be uncomfortable, if you don't know what's in it, or if you'd want to see it first. Your sliders (0-10): love ${t.love}, trust ${t.trust}, flirty ${t.flirty}, suggestive ${t.suggestive}, coldness ${t.coldness}.
+Answer with exactly one line starting with YES: or NO:, then what you'd text back, in your own voice (under 160 characters).`,
+      "Your answer.", 90, { ms: 15_000 }).catch(() => "");
+    const m = raw.replace(/\s+/g, " ").trim().match(/^\W*(YES|NO)\W*[:\-–]?\s*(.*)$/i);
+    // No answer from her brain is not a yes: she hasn't agreed, so it doesn't go up.
+    const ok = !!m && m[1].toUpperCase() === "YES";
+    const line = scrub((m ? m[2] : "").replace(/^["']|["']$/g, "").trim()).slice(0, 200) || (m ? (ok ? "Sure, that's fine 🙂" : "I'd rather not, sorry.") : "I couldn't answer just now — ask me again?");
+    await say(userId, c.id, "user", ask);
+    await say(userId, c.id, "assistant", line);
+    out.push({ id: c.id, name: c.name, ok, line });
+  }
+  return out;
+}
