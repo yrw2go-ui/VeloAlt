@@ -824,8 +824,8 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
       {studioSheet && studio && character && <StudioSheet where={inPerson?.place || ""} who={character.name} shots={studioShots} brains={brains} theirs={character.brain === "claude" ? "" : character.brain || ""}
         onDraft={(instructions, us, keep, writer) => data<{ description: string }>("studio.draft", { characterId: cid, instructions, us, ...keep, writer }).then(r => r.description)}
         onShoot={async (description, us, keep, place) => {
-          const r = await data<{ media: Media; messageId: string }>("studio.shot", { characterId: cid, description, us, ...keep, ...(place ? { bg: false, placePhotoId: place } : {}) });
-          setMsgs(list => [...(list || []), { id: r.messageId, at: new Date().toISOString(), role: "assistant", content: mediaNote(r.media), media: r.media }]);
+          const r = await data<{ media: Media; messageId: string; visit?: string | null }>("studio.shot", { characterId: cid, description, us, ...keep, ...(place ? { bg: false, placePhotoId: place } : {}) });
+          setMsgs(list => [...(list || []), { id: r.messageId, at: new Date().toISOString(), role: "assistant", content: mediaNote(r.media), media: r.media }, ...(r.visit ? [{ role: "user" as const, content: r.visit }] : [])]);
           setStudioShots(n => n + 1); setStudioSheet(false);
         }} onClose={() => setStudioSheet(false)} />}
       {ask && <AskSheet studioKeep={studio && studioShots > 0 ? askKeep : null} onStudioKeep={setAskKeep} outfit={outfitPick} onOutfit={setOutfitPick} act={outfitAct} onAct={setOutfitAct} place={placePick} onPlace={setPlacePick} who={who} ask={ask} busy={asking} onChange={d => setAsk(a => (a ? { ...a, description: d } : a))} onSend={sendAsk}

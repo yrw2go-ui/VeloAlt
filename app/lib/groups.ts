@@ -19,7 +19,8 @@ import { roomForMore } from "./together";
 import { forgetLines, rewordedLine } from "./forget";
 import { sceneClockNote, sceneTime, HHMM } from "./sceneClock";
 import { isValidTimeZone } from "./localTime";
-import { groupStudio, studioRef, recordShot, POSING, type Keep } from "./studio";
+import { groupStudio, studioRef, recordShot, shotsOf, POSING, type Keep } from "./studio";
+import { studioVisitor } from "./studioVisit";
 
 
 export type Group = { id: string; title: string; member_ids: string[]; updated_at: string; scene_title: string | null; scene_details: string | null; scene_clock?: string; scene_set_time?: string; scene_started_at?: string | null; in_person_place?: string | null; catch_up?: Record<string, string> };
@@ -397,6 +398,8 @@ export async function groupPhoto(userId: string, g: Group, ids: string[], withMe
       refs: subject,
       romantic: chars.length ? chars.every(c => romanticFor(c, adult)) : adult, offer: false, other: null, raw: true, ...(withMe ? { mine: true } : {}), people: others.length ? others : undefined, ...(sref ? { studio: sref } : {}), ...(placePhotoId ? { placePhotoId } : {}) });
   if (session && media.status !== "failed") await recordShot(userId, g.id, session, media.id, desc).catch(() => {});
+  // 🚪 Now and then someone turns up while the shoot's on; it goes into the group where everyone can see it.
+  const visit = session ? await studioVisitor(userId, (await members(g)).map(c => c.id), session, (await shotsOf(userId, g.id, session)).map(s => s.description), personName).catch(() => null) : null;
   // 📨 Whose photo it is. It lands in the thread under her name, so the others answer her about
   // it rather than a picture that arrived from nowhere — and the words you wrote are the caption,
   // which is the only way any of them learns what is actually in it.
@@ -406,7 +409,12 @@ export async function groupPhoto(userId: string, g: Group, ids: string[], withMe
   const [row] = await sql()`insert into chat_group_messages (group_id, user_id, speaker_id, content, media_id)
     values (${g.id}, ${userId}, ${sender?.id || null}, ${caption.slice(0, 2000)}, ${media.id}) returning id, speaker_id, content, created_at`;
   await sql()`update chat_groups set updated_at = now() where id = ${g.id}`;
-  return [{ ...(row as GroupMsg), speaker_id: sender?.id || null, media }];
+  const out: GroupMsg[] = [{ ...(row as GroupMsg), speaker_id: sender?.id || null, media }];
+  if (visit) {
+    const [v] = await sql()`insert into chat_group_messages (group_id, user_id, content) values (${g.id}, ${userId}, ${visit.text}) returning id, speaker_id, content, created_at`;
+    out.push({ ...(v as GroupMsg), speaker_id: null });
+  }
+  return out;
 }
 
 // 🖼️ A picture from your gallery, shared into the group. The words it was saved with become the

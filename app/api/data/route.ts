@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { duePlans, setPlanStatus, planNow, planLater, arriving } from "../../lib/plans";
 import { readyIntros, acceptIntro, introWords, declineIntro, IntroError } from "../../lib/intros";
 import { peekAt, draftPeek, draftIcu } from "../../lib/peek";
+import { studioVisitor } from "../../lib/studioVisit";
 import { studioFor, shotsOf, studioRef, recordShot, studioDraft, keepFrom } from "../../lib/studio";
 import { inPersonFor, startInPerson, endInPerson } from "../../lib/inPerson";
 import { atHome, setAtHome, maybeDropIn, waitingDropIn, answerDropIn, ignoreDropIn } from "../../lib/neighbor";
@@ -737,7 +738,9 @@ export async function POST(req: NextRequest) {
           if (media.status === "failed") return bad("The picture service wouldn't make that one — try changing the description.");
           await recordShot(me, ch.id, stu.started_at, media.id, text).catch(() => {});
           const [row] = await db`insert into velo_messages (user_id, role, content, media_id, character_id) values (${me}, 'assistant', ${mediaNote(media.kind, media.status, media.description, null, media.subject)}, ${media.id}, ${ch.id}) returning id`;
-          return NextResponse.json({ media, messageId: String(row.id) });
+          // 🚪 Now and then someone turns up while the shoot's on.
+          const visit = await studioVisitor(me, [ch.id], stu.started_at, (await shotsOf(me, ch.id, stu.started_at)).map(s => s.description), String(u3?.name || "")).catch(() => null);
+          return NextResponse.json({ media, messageId: String(row.id), visit: visit?.text || null });
         } catch (e) {
           if (e instanceof MediaError) return bad(e.message.replace(/ Tell them.*$/, ""));
           throw e;
