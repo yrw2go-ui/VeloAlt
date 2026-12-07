@@ -10,6 +10,8 @@ import { getCharacterFor } from "../../lib/characters";
 import { awayFor, awayText } from "../../lib/picagram";
 import { isReaction } from "../../lib/reactions";
 import { scrub } from "../../lib/secrets";
+import { groupPlans, addGroupPlan, setGroupPlan } from "../../lib/groupPlans";
+import { PlanError } from "../../lib/picaPlans";
 import { keepFrom, groupStudio, shotsOf } from "../../lib/studio";
 
 // 👥 Group chats. POST { action, ... }:
@@ -99,6 +101,19 @@ export async function POST(req: NextRequest) {
         if (!ids.length || ids.length > 10) return bad("Pick 1 to 10 messages.");
         return NextResponse.json(await deleteGroupMessages(c, g, ids, b.timeZone, name));
       }
+      // 📅 Plans for the whole group: list, add (they all answer), finish or cancel.
+      case "plans": return NextResponse.json({ plans: await groupPlans(c.userId, g.id) });
+      case "plan.add": {
+        if (!aiReady()) return bad("Velo isn't set up yet (missing AI settings).", 503);
+        if (!allow(c.userId)) return bad("That's a lot of messages — give it a minute and try again.", 429);
+        try {
+          const plan = await addGroupPlan(c.userId, g.id, { title: String(b.title || ""), details: String(b.details || ""), day: String(b.day || ""), time: String(b.time || ""), kind: String(b.kind || "") }, String(b.today || ""));
+          const when = `${plan.day}${plan.time ? ` at ${plan.time}` : ""}`;
+          const say = `📅 Let's plan ${plan.kind === "video" ? "a video chat" : "to all meet up"}: ${plan.title} — ${when}.${plan.details ? ` ${plan.details}` : ""} Can everyone make it?`;
+          return NextResponse.json({ plan, ...(await sendToGroup(c, g, say, b.timeZone, name)) });
+        } catch (e) { if (e instanceof PlanError) return bad(e.message); throw e; }
+      }
+      case "plan.set": return (await setGroupPlan(c.userId, String(b.planId || ""), b.status === "done" ? "done" : "skipped")) ? NextResponse.json({ ok: true }) : bad("That plan wasn't found.");
       case "inperson.end": return NextResponse.json({ marker: await endGroupInPerson(c.userId, g) });
       // 📸 A photo in the group: who's in it (three faces at most, counting you), then the
       // description — blank, written for you, or your own words. Everyone in the group sees it.
