@@ -335,9 +335,21 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
   const [drafted, setDrafted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // 🖼️ A picture that's already made: from the gallery, or uploaded from the phone.
+  const [pic, setPic] = useState<{ mediaId: string; url: string } | null>(null);
+  const [gal, setGal] = useState(false);
+  const [upBusy, setUpBusy] = useState(false);
+  const upRef = useRef<HTMLInputElement>(null);
+  const upload = async (f: File | undefined) => {
+    if (!f) return;
+    setUpBusy(true); setErr("");
+    try { const up = await uploadPicaPicture(f); setPic({ mediaId: up.mediaId, url: up.url }); setPhoto(""); }
+    catch (e) { setErr(e instanceof Error ? e.message : "That picture didn't upload."); }
+    setUpBusy(false);
+  };
   const post = async () => {
     setBusy(true); setErr("");
-    try { await api("/api/pica", { action: "post", caption: hideSecrets(caption).text, photo: hideSecrets(photo).text, useMyPhotos: mine, drafted, withId: who }); onPosted(); }
+    try { await api("/api/pica", { action: "post", caption: hideSecrets(caption).text, photo: pic ? "" : hideSecrets(photo).text, mediaId: pic?.mediaId || "", useMyPhotos: mine, drafted, withId: who }); onPosted(); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't post."); setBusy(false); }
   };
   return (
@@ -348,10 +360,23 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
           <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
         </div>
         <textarea value={caption} onChange={e => setCaption(e.target.value)} rows={3} maxLength={2000} placeholder="Write a caption (or a text post)…" aria-label="Caption" />
-        <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+        <div className="row" style={{ gap: 8 }}>
+          <button type="button" className="ghost" onClick={() => setGal(true)} data-testid="post-from-gallery" style={{ flex: 1 }}>🖼️ From gallery</button>
+          <button type="button" className="ghost" onClick={() => upRef.current?.click()} disabled={upBusy} data-testid="post-from-phone" style={{ flex: 1 }}>{upBusy ? "Uploading…" : "📱 From phone"}</button>
+          <input ref={upRef} type="file" accept="image/jpeg,image/png,image/webp" hidden data-testid="post-upload-file" onChange={e => { upload(e.target.files?.[0]); e.target.value = ""; }} />
+        </div>
+        {gal && <PickFromGallery onClose={() => setGal(false)} onPick={(m, url) => { setGal(false); setErr(""); setPic({ mediaId: m, url }); setPhoto(""); }} />}
+        {pic && (
+          <div className="row" style={{ gap: 10 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={pic.url} alt="Picture for this post" data-testid="post-pic" style={{ width: 84, height: 84, objectFit: "cover", borderRadius: 10 }} />
+            <button type="button" className="ghost" onClick={() => setPic(null)} data-testid="post-pic-remove">✕ Remove</button>
+          </div>
+        )}
+        {!pic && <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
           <textarea value={photo} onChange={e => { setPhoto(e.target.value); setDrafted(false); }} rows={2} maxLength={1500} placeholder="Photo (optional): describe it, or tap 📸 to have it written for you" aria-label="Photo description" />
           <button type="button" className="ghost" onClick={() => setSheet(true)} data-testid="post-my-photo" style={{ flexShrink: 0, padding: "8px 10px", fontSize: 18 }}>📸</button>
-        </div>
+        </div>}
         {sheet && <MyPhotoSheet title="Photo of me" draft={a => api<{ description: string }>("/api/pica", { action: "me.draft", about: a, context: caption ? `a Picagram post with the caption: ${caption}` : "a Picagram post" }).then(r => r.description)}
           onMake={async d => { setPhoto(d); setDrafted(true); setSheet(false); }} onClose={() => setSheet(false)} />}
         {photo.trim() && (
@@ -370,7 +395,7 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
           </label>
         )}
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
-        <button className="btn" onClick={post} disabled={busy || (!caption.trim() && !photo.trim())} data-testid="pica-share">{busy ? "Posting…" : "Share"}</button>
+        <button className="btn" onClick={post} disabled={busy || (!caption.trim() && !photo.trim() && !pic)} data-testid="pica-share">{busy ? "Posting…" : "Share"}</button>
       </div>
     </div>
   );
@@ -757,7 +782,7 @@ function PersonaSheet({ who, personality, traits, onSave, onClose }: {
 }
 
 /** 🖼️ Pick a picture you already have — anything in the app's gallery — to send her. */
-function PickFromGallery({ onClose, onPick }: { onClose: () => void; onPick: (mediaId: string) => void }) {
+function PickFromGallery({ onClose, onPick }: { onClose: () => void; onPick: (mediaId: string, url: string) => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   type Item = { id: string; mediaId: string; url: string; thumb: string | null; at: string; from: string };
   const [items, setItems] = useState<Item[] | null>(null);
@@ -777,7 +802,7 @@ function PickFromGallery({ onClose, onPick }: { onClose: () => void; onPick: (me
         {items && !items.length && <div className="muted" style={{ textAlign: "center", padding: 20 }}>No pictures yet</div>}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4 }}>
           {(items || []).map(it => (
-            <button key={it.id} type="button" onClick={() => onPick(it.mediaId)} data-testid="dm-pick-item" title={it.from}
+            <button key={it.id} type="button" onClick={() => onPick(it.mediaId, it.url)} data-testid="dm-pick-item" title={it.from}
               style={{ position: "relative", padding: 0, border: "none", background: "var(--surface2)", cursor: "pointer", aspectRatio: "1", borderRadius: 8, overflow: "hidden" }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={it.thumb || it.url} alt={`From ${it.from}`} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
