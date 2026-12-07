@@ -1117,7 +1117,7 @@ function StudioSheet({ where, who, shots, brains, theirs, onDraft, onShoot, onCl
   const [place, setPlace] = useState(""); // 📍 where this shot is: any saved place, studio or not
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const writer = theirs && brains.includes(theirs) ? theirs : "";
+  const [writer, setWriter] = useState(theirs && brains.includes(theirs) ? theirs : ""); // 🧠 who writes the shot
   const write = async () => { setBusy(true); setErr(""); try { setDesc(await onDraft(instructions, us, keep, writer)); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't write it."); } setBusy(false); };
   const shoot = async () => { setBusy(true); setErr(""); try { await onShoot(desc, us, keep, place); } catch (e) { setErr(e instanceof Error ? e.message : "That shot didn't go through."); setBusy(false); } };
   return (
@@ -1139,6 +1139,12 @@ function StudioSheet({ where, who, shots, brains, theirs, onDraft, onShoot, onCl
         <PlacePhotoPick value={place} onChange={setPlace} prefer={where} title="📍 Shoot location" />
         {shots > 0 && <StudioKeepBoxes keep={place ? { ...keep, bg: false } : keep} onChange={k => setKeep(place ? { ...k, bg: keep.bg } : k)} />}
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
+        <label className="row muted" style={{ gap: 4, fontSize: 12 }} title="Who writes it">🧠
+          <select value={writer} aria-label="Who writes it" data-testid="studio-writer" disabled={busy} onChange={e => setWriter(e.target.value)} style={{ padding: "4px 6px", fontSize: 12 }}>
+            {[{ id: "", label: "Claude (same as Velo)" }, ...BRAIN_OPTIONS.filter(o => o.atlas && (brains.includes(o.id) || o.id === writer)).map(o => ({ id: o.id as string, label: o.label }))]
+              .map(o => <option key={o.id || "same"} value={o.id}>{o.label}</option>)}
+          </select>
+        </label>
         <button className="btn" onClick={shoot} disabled={busy || desc.trim().length < 10} data-testid="studio-shoot">{busy && desc ? "Shooting…" : "📷 Take the shot"}</button>
       </div>
     </div>
