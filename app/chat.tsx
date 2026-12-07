@@ -643,9 +643,16 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     try {
       const history = realMsgs(msgsRef.current.map(x => (x.media?.id === id ? { ...x, content: note } : x)));
       const what = cur.kind === "image" ? "photo" : "video";
-      const ask = hot
-        ? `(They just reacted ${next} to the ${what} you sent — that's them saying they really liked it. Answer in ONE short line, pleased and a bit smug, the way YOU would: something like "glad you liked it", "thought you might like that one", "you really liked that one, huh?" — or just 😏 😉 😜 👌 👀 😈 on its own. Your words, not those exactly. Don't send anything new and don't describe the ${what} again.)`
-        : `(They just reacted ${next} to the ${what} you sent. React back naturally in one short line — a few words or an emoji is fine. Don't send anything new.)`;
+      // 🫣 Often it's just an emoji back — those are picked from a ready set, no model call needed.
+      if (Math.random() < 0.3) {
+        const set = hot ? SHY_HOT : SHY_SWEET;
+        const reply = set[Math.floor(Math.random() * set.length)];
+        setMsgs(list => [...(list || []), { role: "assistant", content: reply }]);
+        await data("messages.add", { ...thread, messages: [{ role: "assistant", content: reply }] }).catch(() => {});
+        setBusy(false);
+        return;
+      }
+      const ask = `(They just reacted ${next} to the ${what} you sent${hot ? " — they really liked it" : ""}. Answer as YOURSELF, the way someone with your exact personality, confidence, humour and way of texting would answer that reaction on that picture. People differ a lot: one is flattered and teasing ("wow, you really liked that one"), one is self-conscious ("I take such terrible pictures", "ugh I look weird in that"), one is embarrassed and just sends 🙈 or 🫣, one is warm with 🤗❤️😘, one plays it cool. Pick what YOU would really do right now — one short line or just an emoji or two. Never use a stock line like "knew you'd like that" or "glad you liked it". Don't send anything new and don't describe the ${what} again.)`;
       const r = await api<{ reply: string }>("/api/velo", { mode: "chat", messages: [...history, { role: "user", content: ask }], timeZone: timeZone(), name, ...thread });
       if (r.reply) {
         setMsgs(list => [...(list || []), { role: "assistant", content: r.reply }]);
@@ -1088,6 +1095,8 @@ export function FileThumb({ f, size }: { f: { url: string; thumb?: string | null
  * 📸 A picture you asked her for: you see exactly what's going to the picture service first, the
  * same as a peek. Send it as it is, change a line, or drop it.
  */
+const SHY_SWEET = ["🫣", "🙈", "🤗❤️😘", "🥰", "☺️", "😊", "🤗", "❤️"];
+const SHY_HOT = ["🫣", "🙈", "😏", "😉", "😘", "👀", "😈", "🤭"];
 export type StudioKeep = { bg: boolean; attire: boolean; look: boolean };
 /** 📷 After the first shot: keep its background, attire and jewelry, makeup and hair — each can be turned off. */
 export function StudioKeepBoxes({ keep, onChange }: { keep: StudioKeep; onChange: (k: StudioKeep) => void }) {
