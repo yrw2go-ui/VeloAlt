@@ -728,10 +728,12 @@ export async function POST(req: NextRequest) {
           const mineRefs = us ? await myRefs(me).catch(() => []) : [];
           if (us && !mineRefs.length) return bad("There's no photo of you to work from — add one in Settings → About you.");
           const hers = await referenceUrls(ch);
-          const studio = await studioRef(me, ch.id, stu.started_at, keep).catch(() => null);
+          // 📍 A shoot location picked for this shot replaces the set's background.
+          const placePhotoId = /^[0-9a-f-]{36}$/i.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "";
+          const studio = await studioRef(me, ch.id, stu.started_at, placePhotoId ? { ...keep, bg: false } : keep).catch(() => null);
           const media = await startMedia(me, { kind: "image", with_me: true, they_asked: true, description: text },
             { characterId: ch.id, who: ch.name, appearance: ch.appearance || "", refs: us ? hers.slice(0, 2) : hers, romantic: adult && !!ch.romantic && allowsSuggestive(ch.traits), mood: mediaMood(ch.traits), offer: false, other: null, raw: true,
-              ...(studio ? { studio } : {}), ...(us ? { mine: true, people: [{ name: String(u3?.name || "me"), refs: mineRefs.slice(0, 2), appearance: "" }] } : {}) });
+              ...(studio ? { studio } : {}), ...(placePhotoId ? { placePhotoId } : {}), ...(us ? { mine: true, people: [{ name: String(u3?.name || "me"), refs: mineRefs.slice(0, 2), appearance: "" }] } : {}) });
           if (media.status === "failed") return bad("The picture service wouldn't make that one — try changing the description.");
           await recordShot(me, ch.id, stu.started_at, media.id, text).catch(() => {});
           const [row] = await db`insert into velo_messages (user_id, role, content, media_id, character_id) values (${me}, 'assistant', ${mediaNote(media.kind, media.status, media.description, null, media.subject)}, ${media.id}, ${ch.id}) returning id`;

@@ -8,6 +8,7 @@ import { hideSecrets } from "./lib/secrets";
 import { dropThoughts, noJargon } from "./lib/text";
 import { timeZone } from "./lib/tz";
 import { confirmAsk } from "./lib/dialog";
+import { PlacePhotoPick } from "./placepick";
 import { EditSheet } from "./edit";
 import { CharacterFace, type Character } from "./characters";
 import { stamp } from "./lib/when";
@@ -608,6 +609,7 @@ function GroupPhotoSheet({ studio, group, members, name, brains, onClose, onMade
   // 📷 On set: after the first shot, keep its background / attire / look — each can be turned off.
   const [keep, setKeep] = useState<StudioKeep>({ bg: true, attire: true, look: true });
   const [shots, setShots] = useState(0);
+  const [place, setPlace] = useState(""); // 📍 this shot's location
   useEffect(() => { if (studio) api<{ shots: number }>("/api/groups", { action: "studio.state", id: group.id }).then(r => setShots(r.shots)).catch(() => {}); }, [studio, group.id]);
   const picked = ids.length + (withMe ? 1 : 0);
   const full = picked >= 3;
@@ -624,7 +626,7 @@ function GroupPhotoSheet({ studio, group, members, name, brains, onClose, onMade
   };
   const go = async () => {
     setLoading(true); setErr("");
-    try { onMade((await api<{ added: Msg[] }>("/api/groups", { action: "photo", id: group.id, ids, withMe, from, description: desc, ...(studio ? { studio: keep } : {}) })).added); }
+    try { onMade((await api<{ added: Msg[] }>("/api/groups", { action: "photo", id: group.id, ids, withMe, from, description: desc, ...(studio ? { studio: keep, ...(place ? { placePhotoId: place } : {}) } : {}) })).added); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't make it."); setLoading(false); }
   };
   const chip = (on: boolean) => ({ display: "flex", alignItems: "center", gap: 6, padding: "4px 10px 4px 4px", borderRadius: 999, cursor: "pointer", fontSize: 13, fontWeight: 700,
@@ -670,7 +672,8 @@ function GroupPhotoSheet({ studio, group, members, name, brains, onClose, onMade
         </div>
         <textarea value={desc} onChange={e => setDesc(e.target.value)} maxLength={1500} rows={5} aria-label="Photo description" data-testid="group-photo-desc"
           placeholder="…or write the photo yourself: where they are, what they're wearing, what's happening" style={{ resize: "vertical", borderRadius: 12 }} />
-        {studio && shots > 0 && <StudioKeepBoxes keep={keep} onChange={setKeep} />}
+        {studio && <PlacePhotoPick value={place} onChange={setPlace} prefer={group.in_person_place || ""} title="📍 Shoot location" />}
+        {studio && shots > 0 && <StudioKeepBoxes keep={place ? { ...keep, bg: false } : keep} onChange={k => setKeep(place ? { ...k, bg: keep.bg } : k)} />}
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
         <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
           <label className="row muted" style={{ gap: 4, fontSize: 12 }} title="Who writes it">🧠

@@ -323,7 +323,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     if (!ask) return;
     setAsking(true);
     try {
-      const r = await data<{ media: Media; messageId: string }>("photo.make", { ...ask, description, ...thread, ...(placePick ? { placePhotoId: placePick } : {}), ...(outfitPick ? { outfit: true, ...(outfitAct ? { outfitAction: true } : {}) } : {}), ...(studio && ask.kind === "image" ? { studio: askKeep } : {}) });
+      const r = await data<{ media: Media; messageId: string }>("photo.make", { ...ask, description, ...thread, ...(placePick ? { placePhotoId: placePick } : {}), ...(outfitPick ? { outfit: true, ...(outfitAct ? { outfitAction: true } : {}) } : {}), ...(studio && ask.kind === "image" ? { studio: placePick ? { ...askKeep, bg: false } : askKeep } : {}) });
       if (studio && ask.kind === "image") setStudioShots(n => n + 1);
       setPlacePick(""); setOutfitPick(false); setOutfitAct(false);
       setAsk(null); setHidden(null);
@@ -814,10 +814,10 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
       {mySheet && <MyPhotoSheet withPlace title={`Send ${who} a photo of you`}
         draft={a => data<{ description: string }>("me.photo.draft", { ...thread, about: a }).then(r => r.description)}
         onMake={sendMyPhoto} onClose={() => setMySheet(false)} />}
-      {studioSheet && studio && character && <StudioSheet who={character.name} shots={studioShots} brains={brains} theirs={character.brain === "claude" ? "" : character.brain || ""}
+      {studioSheet && studio && character && <StudioSheet where={inPerson?.place || ""} who={character.name} shots={studioShots} brains={brains} theirs={character.brain === "claude" ? "" : character.brain || ""}
         onDraft={(instructions, us, keep, writer) => data<{ description: string }>("studio.draft", { characterId: cid, instructions, us, ...keep, writer }).then(r => r.description)}
-        onShoot={async (description, us, keep) => {
-          const r = await data<{ media: Media; messageId: string }>("studio.shot", { characterId: cid, description, us, ...keep });
+        onShoot={async (description, us, keep, place) => {
+          const r = await data<{ media: Media; messageId: string }>("studio.shot", { characterId: cid, description, us, ...keep, ...(place ? { bg: false, placePhotoId: place } : {}) });
           setMsgs(list => [...(list || []), { id: r.messageId, at: new Date().toISOString(), role: "assistant", content: mediaNote(r.media), media: r.media }]);
           setStudioShots(n => n + 1); setStudioSheet(false);
         }} onClose={() => setStudioSheet(false)} />}
@@ -1108,17 +1108,18 @@ export function StudioKeepBoxes({ keep, onChange }: { keep: StudioKeep; onChange
 }
 
 /** 📷 A shot at the photo shoot: tell her what you want, have the prompt written, check it, and it goes straight to the picture service. */
-function StudioSheet({ who, shots, brains, theirs, onDraft, onShoot, onClose }: { who: string; shots: number; brains: string[]; theirs: string; onDraft: (instructions: string, us: boolean, keep: StudioKeep, writer: string) => Promise<string>; onShoot: (description: string, us: boolean, keep: StudioKeep) => Promise<void>; onClose: () => void }) {
+function StudioSheet({ where, who, shots, brains, theirs, onDraft, onShoot, onClose }: { where: string; who: string; shots: number; brains: string[]; theirs: string; onDraft: (instructions: string, us: boolean, keep: StudioKeep, writer: string) => Promise<string>; onShoot: (description: string, us: boolean, keep: StudioKeep, place: string) => Promise<void>; onClose: () => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [instructions, setInstructions] = useState("");
   const [desc, setDesc] = useState("");
   const [us, setUs] = useState(false);
   const [keep, setKeep] = useState<StudioKeep>({ bg: true, attire: true, look: true });
+  const [place, setPlace] = useState(""); // 📍 where this shot is: any saved place, studio or not
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const writer = theirs && brains.includes(theirs) ? theirs : "";
   const write = async () => { setBusy(true); setErr(""); try { setDesc(await onDraft(instructions, us, keep, writer)); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't write it."); } setBusy(false); };
-  const shoot = async () => { setBusy(true); setErr(""); try { await onShoot(desc, us, keep); } catch (e) { setErr(e instanceof Error ? e.message : "That shot didn't go through."); setBusy(false); } };
+  const shoot = async () => { setBusy(true); setErr(""); try { await onShoot(desc, us, keep, place); } catch (e) { setErr(e instanceof Error ? e.message : "That shot didn't go through."); setBusy(false); } };
   return (
     <div role="dialog" aria-modal="true" data-testid="studio-sheet" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 2500 }} onClick={onClose}>
       <div className="card" onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 560, maxHeight: "90dvh", overflowY: "auto", borderBottomLeftRadius: 0, borderBottomRightRadius: 0, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1135,7 +1136,8 @@ function StudioSheet({ who, shots, brains, theirs, onDraft, onShoot, onClose }: 
           <input type="checkbox" checked={us} onChange={e => setUs(e.target.checked)} data-testid="studio-us" style={{ width: 20, height: 20, flexShrink: 0 }} />
           <span>👥 Us — you in the shot too</span>
         </label>
-        {shots > 0 && <StudioKeepBoxes keep={keep} onChange={setKeep} />}
+        <PlacePhotoPick value={place} onChange={setPlace} prefer={where} title="📍 Shoot location" />
+        {shots > 0 && <StudioKeepBoxes keep={place ? { ...keep, bg: false } : keep} onChange={k => setKeep(place ? { ...k, bg: keep.bg } : k)} />}
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
         <button className="btn" onClick={shoot} disabled={busy || desc.trim().length < 10} data-testid="studio-shoot">{busy && desc ? "Shooting…" : "📷 Take the shot"}</button>
       </div>
