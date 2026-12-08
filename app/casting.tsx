@@ -225,7 +225,7 @@ export function ApplicantsSheet({ postId, onClose, onReach }: { postId: string; 
   );
 }
 
-type Row = { id: string; postId: string | null; title: string; attire: string; fee: number; when: string; signed: number; booked: number; unpaid: number; closed: boolean };
+type Row = { id: string; postId: string | null; title: string; attire: string; fee: number; when: string; signed: number; booked: number; unpaid: number; closed: boolean; cancelled: boolean };
 
 /** 📋 All your casting calls in one place, with a way to close each one. */
 export function CastingList({ onClose, onReach }: { onClose: () => void; onReach?: (a: { characterId: string | null; accountId: string | null }) => void }) {
@@ -246,6 +246,15 @@ export function CastingList({ onClose, onReach }: { onClose: () => void; onReach
     catch (e) { setErr(e instanceof Error ? e.message : "That didn't go through."); }
     setBusy("");
   };
+  const cancel = async (r: Row) => {
+    const paidN = r.booked - r.unpaid;
+    const warn = r.booked === 0 ? "Nobody is booked, so nobody will be told." : `${r.booked} booked will be told (they don't have to answer).${paidN > 0 && r.fee > 0 ? ` ${paidN} already paid owe back half (${money(Math.floor(r.fee / 2))} each) — it comes back to your spending money.` : ""}`;
+    if (!(await confirmAsk(`Cancel the "${r.title}" shoot? ${warn} Are you sure?`, { yes: "Cancel shoot", danger: true }))) return;
+    setBusy(r.id); setErr(""); setMsg("");
+    try { const x = await api<{ told: number; refund: number }>("/api/pica", { action: "casting.cancel", id: r.id }); setMsg(`🚫 Cancelled "${r.title}"${x.refund ? ` — ${money(x.refund)} paid back to you` : ""}.`); await load(); }
+    catch (e) { setErr(e instanceof Error ? e.message : "That didn't go through."); }
+    setBusy("");
+  };
   return (
     <div role="dialog" aria-modal="true" data-testid="casting-list" style={overlay} onClick={onClose}>
       <div className="card" onClick={e => e.stopPropagation()} style={card}>
@@ -257,12 +266,13 @@ export function CastingList({ onClose, onReach }: { onClose: () => void; onReach
         {rows && !rows.length && <div className="muted">No casting calls yet. Post one with the 📣 button.</div>}
         {(rows || []).map(r => (
           <div key={r.id} data-testid="casting-row" style={{ borderTop: "1px solid var(--border)", paddingTop: 8, opacity: r.closed ? 0.55 : 1 }}>
-            <div style={{ fontWeight: 700 }}>{r.title} {r.closed && <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>· closed</span>}</div>
+            <div style={{ fontWeight: 700 }}>{r.title} {r.closed && <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>· {r.cancelled ? "cancelled" : "closed"}</span>}</div>
             <div className="muted" style={{ fontSize: 12 }}>{[r.when, r.attire, r.fee ? `${money(r.fee)} per model` : "unpaid"].filter(Boolean).join(" · ")}</div>
             <div className="muted" style={{ fontSize: 12 }}>{r.signed} signed up · {r.booked} booked{r.unpaid ? ` · ${r.unpaid} unpaid` : ""}</div>
             <div className="row" style={{ gap: 6, marginTop: 6 }}>
               {r.postId && <button className="ghost" onClick={() => setOpen(r.postId)} style={{ padding: "4px 10px", fontSize: 13 }} data-testid="casting-row-open">See who signed up</button>}
               {!r.closed && <button className="btn" disabled={!!busy} onClick={() => void close(r)} data-testid="casting-row-close" style={{ padding: "4px 12px", fontSize: 13 }}>{busy === r.id ? "…" : "✅ Close"}</button>}
+              {!r.closed && <button className="ghost" disabled={!!busy} onClick={() => void cancel(r)} data-testid="casting-row-cancel" style={{ padding: "4px 12px", fontSize: 13, color: "var(--bad)" }}>🚫 Cancel shoot</button>}
             </div>
           </div>
         ))}

@@ -24,6 +24,7 @@ const ensure = () => (ready ??= (async () => {
   await sql()`alter table pica_castings add column if not exists at_time text not null default ''`;
   await sql()`alter table pica_castings add column if not exists event_id uuid`;
   await sql()`alter table pica_castings add column if not exists closed_at timestamptz`;
+  await sql()`alter table pica_castings add column if not exists cancelled boolean not null default false`;
   await sql()`alter table pica_castings add column if not exists slots int not null default 0`;
   // One app per character / per account on a casting — stops duplicate signups
   await sql()`create unique index if not exists pica_casting_apps_cast_char on pica_casting_apps (casting_id, character_id) where character_id is not null`.catch(() => {});
@@ -612,18 +613,18 @@ export async function startCastingShoot(userId: string, eventId: string, personN
   return { groupId: g.id };
 }
 
-export type CastRow = { id: string; postId: string | null; title: string; attire: string; fee: number; when: string; signed: number; booked: number; unpaid: number; closed: boolean };
+export type CastRow = { id: string; postId: string | null; title: string; attire: string; fee: number; when: string; signed: number; booked: number; unpaid: number; closed: boolean; cancelled: boolean };
 
 /** 📋 Every casting call you've posted, newest first, open ones on top. */
 export async function castingList(userId: string): Promise<CastRow[]> {
   await ensure();
-  const rows = await sql()`select c.id, c.post_id, c.title, c.attire, c.fee, c.day::text as day, c.at_time, c.closed_at,
+  const rows = await sql()`select c.id, c.post_id, c.title, c.attire, c.fee, c.day::text as day, c.at_time, c.closed_at, c.cancelled,
       (select count(*)::int from pica_casting_apps a where a.casting_id = c.id and a.decision = 'yes') as signed,
       (select count(*)::int from pica_casting_apps a where a.casting_id = c.id and a.status = 'booked') as booked,
       (select count(*)::int from pica_casting_apps a where a.casting_id = c.id and a.status = 'booked' and not a.paid) as unpaid
     from pica_castings c where c.user_id = ${userId} order by (c.closed_at is null) desc, c.created_at desc limit 100`;
   return rows.map(r => ({ id: String(r.id), postId: r.post_id ? String(r.post_id) : null, title: String(r.title), attire: String(r.attire || ""), fee: Number(r.fee), when: whenText(r.day ? String(r.day) : undefined, String(r.at_time || "")),
-    signed: Number(r.signed), booked: Number(r.booked), unpaid: Number(r.unpaid), closed: !!r.closed_at }));
+    signed: Number(r.signed), booked: Number(r.booked), unpaid: Number(r.unpaid), closed: !!r.closed_at, cancelled: !!r.cancelled }));
 }
 
 /** ✅ Close a casting call: everyone booked who hasn't been paid is paid, its Today event is cleared, and everyone
@@ -649,4 +650,34 @@ export async function closeCasting(userId: string, castingId: string, personName
     else if (a.account_id) await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.account_id}, 'assistant', ${`Thanks for the shoot${Number(c.fee) ? " and the payment" : ""}! It was great. 🙏`})`.catch(() => {});
   }
   return { paid: total, people: apps.length };
+}
+
+/** 🚫 Cancel a shoot. Nobody booked → nobody is told. Anyone booked gets a note (no reply needed — they react when you next talk);
+ *  anyone already paid owes 50% of it back, which comes back to your spending money. */
+export async function cancelCasting(userId: string, castingId: string, personName = ""): Promise<{ told: number; refund: number }> {
+  await ensure();
+  const [c] = await sql()`select id, title, fee, day::text as day, at_time, event_id, closed_at from pica_castings where id = ${castingId} and user_id = ${userId}`;
+  if (!c) throw new BizError("That casting call wasn't found.");
+  if (c.closed_at) throw new BizError("That casting call is already closed.");
+  const apps = await sql()`select id, character_id, account_id, paid from pica_casting_apps where casting_id = ${c.id} and user_id = ${userId} and status = 'booked'`;
+  const back = Math.floor(Number(c.fee) / 2);
+  let refund = 0;
+  const agency = await studioName(userId);
+  const when = whenText(c.day ? String(c.day) : undefined, String(c.at_time || ""));
+  for (const a of apps) {
+    const owes = !!a.paid && back > 0;
+    if (owes) refund += back;
+    const note = `🚫 ${personName || "They"} cancelled the "${c.title}" shoot at ${agency}${when ? ` (${when})` : ""}. ${owes ? `You'd already been paid, so you owe back half of it (${money(back)}) — it's been taken care of. ` : ""}Nobody asked you to answer. Only if they bring it up or you talk, react the way you really would — upset, disappointed or indifferent, depending on your personality and how you feel about them.`;
+    if (a.character_id) await say(userId, String(a.character_id), "user", note).catch(() => {});
+    else if (a.account_id) {
+      const [ac] = await sql()`select traits from pica_accounts where id = ${a.account_id} and user_id = ${userId}`.catch(() => []);
+      const cold = Number(cleanTraits(ac?.traits).coldness) >= 6;
+      await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.account_id}, 'assistant', ${cold ? `Okay, saw the shoot was cancelled. Fine.${owes ? ` I'll send back half (${money(back)}).` : ""}` : `Oh no, the "${c.title}" shoot got cancelled? That's disappointing.${owes ? ` I'll send half back (${money(back)}).` : ""}`})`.catch(() => {});
+    }
+  }
+  await sql()`update pica_casting_apps set status = 'cancelled' where casting_id = ${c.id} and user_id = ${userId} and status = 'booked'`;
+  await sql()`update pica_castings set closed_at = now(), cancelled = true, event_id = null where id = ${c.id}`;
+  if (c.event_id) await sql()`delete from todo_events where id = ${c.event_id} and user_id = ${userId}`.catch(() => {});
+  if (refund > 0) await sql()`update users set wallet = wallet + ${refund} where id = ${userId}`;
+  return { told: apps.length, refund };
 }
