@@ -337,7 +337,7 @@ function PostCard({ p, me, obs, onChange, onProfile, onFollow, onNote, onReach, 
   );
 }
 
-function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => void }) {
+export function Composer({ onClose, onPosted, initial }: { onClose: () => void; onPosted: () => void; initial?: { mediaId: string; url: string } }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [caption, setCaption] = useState("");
   const [photo, setPhoto] = useState("");
@@ -352,7 +352,7 @@ function Composer({ onClose, onPosted }: { onClose: () => void; onPosted: () => 
   const [err, setErr] = useState("");
   // 🖼️ A picture that's already made: from the gallery, or uploaded from the phone.
   const [place, setPlace] = useState(""); // 📍 an exact location photo as a reference
-  const [pic, setPic] = useState<{ mediaId: string; url: string } | null>(null);
+  const [pic, setPic] = useState<{ mediaId: string; url: string } | null>(initial || null); // 🖼️ already picked when it's opened from the gallery
   // 🏢 Post this picture as professional work from your agency — any time, not just right after the shoot.
   const [pro, setPro] = useState(false);
   const [studioN, setStudioN] = useState("");
