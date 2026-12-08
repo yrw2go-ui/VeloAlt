@@ -17,6 +17,7 @@ import { refsOf, myPhotoDraft, myPhotoMake } from "./picagram";
 import { isValidTimeZone, zonedParts, formatClock } from "./localTime";
 import { partOfDay } from "./calendar";
 import { cleanTraits } from "./traits";
+import { shootNote, shootState } from "./picaShoot";
 import { giftById, photoBrief, giftFace, wearOdds, PHOTO_ODDS } from "./gifts";
 
 export type Dm = { id: string; role: "user" | "assistant"; content: string; created_at: string; media: Media | null };
@@ -66,10 +67,10 @@ export async function dmBrain(userId: string, accountId: string, brain: string):
 
 const rowToDm = (r: Record<string, unknown>): Dm => ({
   id: String(r.id), role: r.role as "user" | "assistant", content: String(r.content || ""), created_at: String(r.at),
-  media: r.media_id ? ({ id: String(r.media_id), kind: r.m_kind, status: r.m_status, url: r.m_status === "done" ? r.m_url : null, thumb: r.m_thumb || null, kept: !!r.m_kept } as Media) : null,
+  media: r.media_id ? ({ id: String(r.media_id), kind: r.m_kind, status: r.m_status, url: r.m_status === "done" ? r.m_url : null, thumb: r.m_thumb || null, kept: !!r.m_kept, description: r.m_desc ? String(r.m_desc) : null } as Media) : null,
 });
 async function messages(userId: string, accountId: string, limit = 60): Promise<Dm[]> {
-  const rows = await sql()`select d.id, d.role, d.content, d.created_at::text as at, d.media_id, m.kind as m_kind, m.status as m_status, m.kept as m_kept, f.url as m_url, t.url as m_thumb
+  const rows = await sql()`select d.id, d.role, d.content, d.created_at::text as at, d.media_id, m.kind as m_kind, m.status as m_status, m.kept as m_kept, m.description as m_desc, f.url as m_url, t.url as m_thumb
     from pica_dms d left join velo_media m on m.id = d.media_id left join velo_files f on f.id = m.file_id left join velo_files t on t.id = m.thumb_file_id
     where d.user_id = ${userId} and d.account_id = ${accountId} order by d.created_at desc limit ${limit}`;
   return rows.reverse().map(rowToDm);
@@ -98,16 +99,16 @@ export async function dmOpen(userId: string, accountId: string) {
     messages: await messages(userId, accountId) };
 }
 
-async function sendPhotoOf(userId: string, a: Record<string, unknown>, description: string, adult: boolean, raw = false): Promise<Media> {
+async function sendPhotoOf(userId: string, a: Record<string, unknown>, description: string, adult: boolean, raw = false, extra: { placePhotoId?: string; studio?: { url: string; note: string } } = {}): Promise<Media> {
   return startMedia(userId, { kind: "image", with_me: true, they_asked: true, description },
-    { characterId: a.character_id ? String(a.character_id) : null, who: String(a.name), appearance: String(a.look || ""), refs: await refsOf(a), romantic: adult, offer: false, other: null, pica: true, ...(raw ? { raw: true } : {}) });
+    { characterId: a.character_id ? String(a.character_id) : null, who: String(a.name), appearance: String(a.look || ""), refs: await refsOf(a), romantic: adult, offer: false, other: null, pica: true, ...(raw ? { raw: true } : {}), ...(extra.placePhotoId ? { placePhotoId: extra.placePhotoId } : {}), ...(extra.studio ? { studio: extra.studio } : {}) });
 }
 async function addDm(userId: string, accountId: string, role: "user" | "assistant", content: string, mediaId: string | null = null, delayMs = 0): Promise<Dm> {
   const [r] = await sql()`insert into pica_dms (user_id, account_id, role, content, media_id, created_at, read_at)
     values (${userId}, ${accountId}, ${role}, ${content}, ${mediaId}, now() + ${`${delayMs} milliseconds`}::interval, ${role === "user" ? new Date().toISOString() : null}) returning id, role, content, media_id, created_at::text as at`;
   return rowToDm(r);
 }
-const transcript = (list: Dm[], her: string, me: string) => list.slice(-30).map(m => `${m.role === "user" ? me : her}: ${m.media ? "(sent a photo) " : ""}${m.content}`).join("\n");
+const transcript = (list: Dm[], her: string, me: string) => list.slice(-30).map(m => `${m.role === "user" ? me : her}: ${m.media ? `(sent a photo${m.media.description ? `: "${String(m.media.description).slice(0, 300)}"` : ""}) ` : ""}${m.content}`).join("\n");
 
 // "sending you one", "here's a selfie", "📸" — and a refusal, to tell them apart.
 const CLAIMS_PHOTO = /\b(send(ing)?|sent|here'?s|here you go|snapp(ing|ed)|taking|took|coming (your way|right up)|on (its|it's) way|round two)\b[\s\S]{0,60}\b(pics?|pictures?|photos?|images?|selfies?|snaps?|shots?|it|one|this)\b|📸|🤳/i;
@@ -171,7 +172,7 @@ export async function dmSend(userId: string, accountId: string, text: string): P
   const w = await wordingFor(userId);
   const tw = await wordsFor(userId); // 🛠️ Admin → Messaging & wording: the same lines her chats use.
   const raw = await write(brainOf(a, u), `You are ${a.name} (@${a.handle}) on Picagram, a social photo app like Instagram. Your bio: "${a.bio}". You look like: ${a.look}.${a.lives ? ` You live in ${a.lives}.` : ""}${a.personality ? `\nWHO YOU ARE: ${String(a.personality).slice(0, 1200)}` : ""}${a.traits && Object.keys(a.traits).length ? `\n${traitsPrompt(a.traits, !!u.adult)}` : ""} You're a real person with your own life; ${u.name} follows you and is messaging you in your DMs. Reply like Instagram DMs: short (1–3 sentences), casual, warm, in your own voice${u.adult ? ", flirty if it fits; no nudity or lingerie" : ", friendly and family-friendly"}. Never say you're an AI. ${say(tw.brackets, u.name, String(a.name))} ${tw.plain} ${tw.slang} ${say(tw.fresh, u.name, String(a.name))} If they ask for a photo of you (or it fits naturally), you can send one: then set "photo" to exactly what the picture shows (where, outfit, pose, light) in 1–2 sentences${u.adult ? "; flattering and flirty is fine; no nudity or lingerie" : ", fully clothed"}. ${w.no_looks} Otherwise leave "photo" empty. Reply with JSON only: {"reply":"...","photo":""}`,
-    `${u.now}\n\n${named ? `${named}\n\n` : ""}${mem.length ? `WHAT YOU REMEMBER ABOUT ${u.name.toUpperCase()} (from your DMs):\n- ${mem.join("\n- ")}\n\n` : ""}THE CONVERSATION SO FAR:\n${transcript(history, String(a.name), u.name)}`, 800);
+    `${u.now}\n\n${await shootNote(userId, accountId).catch(() => "")}${named ? `${named}\n\n` : ""}${mem.length ? `WHAT YOU REMEMBER ABOUT ${u.name.toUpperCase()} (from your DMs):\n- ${mem.join("\n- ")}\n\n` : ""}THE CONVERSATION SO FAR:\n${transcript(history, String(a.name), u.name)}`, 800);
   // Her answer: the JSON asked for — or, if she just wrote her reply as plain text, that text.
   let j: { reply?: string; photo?: string } = {};
   const obj = raw.match(/\{[\s\S]*\}/);
@@ -234,16 +235,28 @@ export async function dmSendPhoto(userId: string, accountId: string): Promise<{ 
 }
 
 /** 📸 Send it: exactly what you've got in front of you goes to the picture service, like a peek. */
-export async function dmPhotoMake(userId: string, accountId: string, description: string): Promise<{ added: Dm[]; note?: string }> {
+export async function dmPhotoMake(userId: string, accountId: string, description: string, opts: { placePhotoId?: string; sameBg?: boolean; shoot?: boolean } = {}): Promise<{ added: Dm[]; note?: string }> {
   const a = await account(userId, accountId);
   const u = await userInfo(userId);
   const photo = scrub(description).replace(/\s+/g, " ").trim().slice(0, 1500);
   if (photo.length < 5) throw new DmError("Say what the picture shows.");
   try {
-    const m = await sendPhotoOf(userId, a, photo, u.adult, true);
+    // 🎬 "Same background": the first shot of this shoot is the reference.
+    const first = opts.sameBg ? (await shootState(userId, accountId).catch(() => null))?.shots[0] : null;
+    const studio = first ? { url: first.url, note: "Reference image {N} is the first shot of this photo shoot: keep exactly the same background and set as in it." } : undefined;
+    const m = await sendPhotoOf(userId, a, photo, u.adult, true, { ...(opts.placePhotoId && !studio ? { placePhotoId: opts.placePhotoId } : {}), ...(studio ? { studio } : {}) });
     const d = await addDm(userId, accountId, "assistant", "", m.id);
     await sql()`update pica_dms set read_at = now() where id = ${d.id}`;
-    return { added: [{ ...d, media: m }] };
+    const added: Dm[] = [{ ...d, media: { ...m, description: m.description || photo } }];
+    // 📷 In a photoshoot she knows what just happened and says something about it, in her own voice.
+    if (opts.shoot) {
+      const history = await messages(userId, accountId, 30);
+      const raw = await write(brainOf(a, u), `You are ${a.name} (@${a.handle}) on Picagram. ${u.name} is running a photoshoot with you and just took a shot of you. React in your own voice — short (1 sentence), like a model on a shoot would. Never say you're an AI. Reply with only your message.`,
+        `${u.now}\n\nTHE SHOT THEY JUST TOOK: ${photo.slice(0, 500)}\n\nTHE CONVERSATION:\n${transcript(history, String(a.name), u.name)}`, 300).catch(() => "");
+      const reply = scrub(raw.replace(/^```(json)?|```$/g, "").replace(/\s+/g, " ").trim()).slice(0, 600);
+      if (reply) added.push(await addDm(userId, accountId, "assistant", reply));
+    }
+    return { added };
   } catch (e) {
     return { added: [], note: e instanceof MediaError ? e.message.replace(/ Tell them[\s\S]*$/, "") : "Couldn't send it right now — try again in a moment." };
   }

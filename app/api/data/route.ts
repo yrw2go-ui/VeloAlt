@@ -785,7 +785,7 @@ export async function POST(req: NextRequest) {
               ...(studio ? { studio } : {}), ...(placePhotoId ? { placePhotoId } : {}), ...(us ? { mine: true, people: [{ name: String(u3?.name || "me"), refs: mineRefs.slice(0, 2), appearance: "" }] } : {}) });
           if (media.status === "failed") return bad("The picture service wouldn't make that one — try changing the description.");
           await recordShot(me, ch.id, stu.started_at, media.id, text).catch(() => {});
-          const [row] = await db`insert into velo_messages (user_id, role, content, media_id, character_id) values (${me}, 'assistant', ${mediaNote(media.kind, media.status, media.description, null, media.subject)}, ${media.id}, ${ch.id}) returning id`;
+          const [row] = await db`insert into velo_messages (user_id, role, content, media_id, character_id) values (${me}, 'assistant', ${`(sent a photo — shot ${(await shotsOf(me, ch.id, stu.started_at)).length} of the photoshoot they are directing, taken just now${us ? ", with them in it too" : ""}: "${text.slice(0, 600)}")`}, ${media.id}, ${ch.id}) returning id`;
           // 🚪 Now and then someone turns up while the shoot's on.
           const visit = await studioVisitor(me, [ch.id], stu.started_at, (await shotsOf(me, ch.id, stu.started_at)).map(s => s.description), String(u3?.name || "")).catch(() => null);
           return NextResponse.json({ media, messageId: String(row.id), visit: visit?.text || null });
