@@ -158,7 +158,7 @@ export async function POST(req: NextRequest) {
       case "dm.photo.make": {
         if (!UUID.test(id)) return bad("Unknown account.");
         if (!allow(`pica-dm:${me}`, [{ ms: 60_000, max: 15 }, { ms: 86_400_000, max: 600 }])) return bad("Slow down a little — try again in a bit.", 429);
-        return NextResponse.json(await dmPhotoMake(me, id, String(b.description || ""), { placePhotoId: UUID.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "", sameBg: b.sameBg === true, shoot: b.shoot === true }));
+        return NextResponse.json(await dmPhotoMake(me, id, String(b.description || ""), { placePhotoId: UUID.test(String(b.placePhotoId || "")) ? String(b.placePhotoId) : "", sameBg: b.sameBg === true, shoot: b.shoot === true, withMe: b.withMe === true }));
       }
       case "new": return NextResponse.json({ n: await picaNew(me), dms: await dmUnread(me) });
       // ✨ New women, posting right now (on top of the ones who show up on their own each day).

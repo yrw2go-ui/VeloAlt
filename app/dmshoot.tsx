@@ -24,12 +24,13 @@ export function DmShootSheet({ id, who, onClose, onShots }: { id: string; who: s
   const [msg, setMsg] = useState("");
   const [place, setPlace] = useState(""); // 📍 the studio backdrop for this shot
   const [sameBg, setSameBg] = useState(false); // same background as the first shot
+  const [withMe, setWithMe] = useState(false); // 🙋 me in the shot too
   const load = () => api<State>("/api/pica", { action: "dm.shoot.state", id }).then(setSt).catch(e => setErr(e instanceof Error ? e.message : "Couldn't load it."));
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const run = async (what: string, fn: () => Promise<void>) => { setBusy(what); setErr(""); setMsg(""); try { await fn(); } catch (e) { setErr(e instanceof Error ? e.message : "That didn't go through."); } setBusy(""); };
   const start = () => run("start", async () => setSt(await api<State>("/api/pica", { action: "dm.shoot.start", id })));
   const shoot = () => run("shot", async () => {
-    const r = await api<{ added: Added[]; note?: string }>("/api/pica", { action: "dm.photo.make", id, description: desc, shoot: true, sameBg, ...(place && !sameBg ? { placePhotoId: place } : {}) });
+    const r = await api<{ added: Added[]; note?: string }>("/api/pica", { action: "dm.photo.make", id, description: desc, shoot: true, sameBg, withMe, ...(place && !sameBg ? { placePhotoId: place } : {}) });
     if (r.note) { setErr(r.note); return; }
     onShots(r.added); setDesc(""); await load();
   });
@@ -58,6 +59,10 @@ export function DmShootSheet({ id, who, onClose, onShots }: { id: string; who: s
             <div className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}><b>1</b> Describe a shot and tap Take shot · <b>2</b> pay {who} · <b>3</b> End photoshoot. {st.shots.length} shot{st.shots.length === 1 ? "" : "s"} so far{st.shoot.paid ? ` · paid ${money(st.shoot.paid)}` : ""}.</div>
             {st.shots.length > 0 && <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>{st.shots.map((s, i) => /* eslint-disable-next-line @next/next/no-img-element */ <img key={s.mediaId} src={s.url} alt={`Shot ${i + 1}`} style={{ height: 80, width: 60, objectFit: "cover", borderRadius: 8, flexShrink: 0 }} />)}</div>}
             <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={3} maxLength={1500} data-testid="dm-shoot-desc" placeholder={`What's the shot? e.g. ${who} in a white dress against a plain backdrop, over-the-shoulder pose`} style={{ resize: "vertical", borderRadius: 12 }} />
+            <label className="row" style={{ gap: 10, fontSize: 13 }}>
+              <input type="checkbox" checked={withMe} onChange={e => setWithMe(e.target.checked)} data-testid="dm-shoot-withme" style={{ width: 20, height: 20, flexShrink: 0 }} />
+              <span>🙋 Me in the shot too</span>
+            </label>
             <PlacePhotoPick value={sameBg ? "" : place} onChange={p => { setPlace(p); if (p) setSameBg(false); }} title="📍 Studio backdrop" />
             {st.shots.length > 0 && <label className="row" style={{ gap: 10, fontSize: 13 }}>
               <input type="checkbox" checked={sameBg} onChange={e => { setSameBg(e.target.checked); if (e.target.checked) setPlace(""); }} data-testid="dm-shoot-samebg" style={{ width: 20, height: 20, flexShrink: 0 }} />
