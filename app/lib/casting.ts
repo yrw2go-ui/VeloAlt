@@ -78,8 +78,9 @@ ${explicit ? explicit + "\n" : ""}You have decided to ${yes ? "SIGN UP for it" :
 const say = (userId: string, characterId: string, content: string) =>
   sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'user', ${content.slice(0, 1500)}, ${characterId})`;
 
-/** 📣 Post the casting call to Pica under your agency, and let each character decide. */
-export async function createCasting(userId: string, input: CastIn, personName = ""): Promise<{ postId: string; castingId: string; signed: number; passed: number }> {
+/** 📣 Post the casting call to Pica under your agency, and let each character decide.
+ *  mediaId (optional 4th arg): example-look photo from the gallery, already consented in the route. */
+export async function createCasting(userId: string, input: CastIn, personName = "", mediaId = ""): Promise<{ postId: string; castingId: string; signed: number; passed: number }> {
   await ensure();
   const title = scrub(input.title).replace(/\s+/g, " ").trim().slice(0, 100);
   if (title.length < 3) throw new BizError("Give the casting call a title.");
@@ -87,8 +88,9 @@ export async function createCasting(userId: string, input: CastIn, personName = 
     fee: Math.max(0, Math.min(MAX_FEE, Math.round(Number(input.fee) || 0))), boldness: Math.max(0, Math.min(10, Math.round(Number(input.boldness) || 0))) };
   const agency = await studioName(userId);
   const explicit = boldNote(call.boldness);
+  const mid = /^[0-9a-f-]{36}$/i.test(mediaId) ? mediaId : null;
   const cap = [`📣 CASTING CALL — ${call.title}`, call.attire && `Look: ${call.attire} (${BOLD_LABELS[call.boldness]})`, explicit, `Pay: ${call.fee ? `${money(call.fee)} per model` : "unpaid"}`, call.details].filter(Boolean).join("\n");
-  const [post] = await sql()`insert into pica_posts (user_id, author_id, kind, caption, photo, media_id, likes_target, seen_at) values (${userId}, null, 'text', ${cap.slice(0, 2100)}, '', null, ${80 + Math.floor(Math.random() * 400)}, now()) returning id`;
+  const [post] = await sql()`insert into pica_posts (user_id, author_id, kind, caption, photo, media_id, likes_target, seen_at) values (${userId}, null, ${mid ? "photo" : "text"}, ${cap.slice(0, 2100)}, '', ${mid}, ${80 + Math.floor(Math.random() * 400)}, now()) returning id`;
   await sql()`insert into pica_pro_posts (post_id, user_id, studio, models, paid) values (${post.id}, ${userId}, ${agency}, '{}'::text[], 0)`;
   const [row] = await sql()`insert into pica_castings (user_id, post_id, title, attire, details, fee, boldness) values (${userId}, ${post.id}, ${call.title}, ${call.attire}, ${call.details}, ${call.fee}, ${call.boldness}) returning id`;
   // Everyone of yours who could see it decides — up to a dozen, so it stays quick.
