@@ -404,7 +404,8 @@ export async function groupPhoto(userId: string, g: Group, ids: string[], withMe
   // it rather than a picture that arrived from nowhere — and the words you wrote are the caption,
   // which is the only way any of them learns what is actually in it.
   const all = await members(g);
-  const sender = all.find(c => c.id === fromId) || first || null;
+  // 📷 In a photo set you're the modeling company taking the photos, so it's always sent by you.
+  const sender = studio ? null : all.find(c => c.id === fromId) || first || null;
   const caption = `📸 ${[...chars.map(c => c.name), ...(withMe ? [personName || "me"] : [])].join(", ")} — ${desc}`;
   const [row] = await sql()`insert into chat_group_messages (group_id, user_id, speaker_id, content, media_id)
     values (${g.id}, ${userId}, ${sender?.id || null}, ${caption.slice(0, 2000)}, ${media.id}) returning id, speaker_id, content, created_at`;
