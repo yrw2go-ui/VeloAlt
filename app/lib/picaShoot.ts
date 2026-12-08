@@ -46,6 +46,9 @@ export async function payShoot(userId: string, accountId: string, fee: number, p
   if (per <= 0) throw new BizError("Enter an amount to pay.");
   const total = await payModels(userId, [{ id: String(a.id), name: String(a.name) }], per, await studioName(userId), personName, true);
   await sql()`update pica_dm_shoots set paid = paid + ${total} where id = ${s.id}`;
+  // 📣 If she's booked on a casting call and this covers its pay, "view signups" shows her as paid too.
+  await sql()`update pica_casting_apps set paid = true where id = (select a.id from pica_casting_apps a join pica_castings c on c.id = a.casting_id
+    where a.user_id = ${userId} and a.account_id = ${accountId} and a.status = 'booked' and not a.paid and c.fee > 0 and c.fee <= ${per} order by a.created_at desc limit 1)`.catch(() => {});
   await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${accountId}, 'assistant', ${"Got the payment for the shoot — thank you!! 🙏"})`.catch(() => {});
   return shootState(userId, accountId);
 }

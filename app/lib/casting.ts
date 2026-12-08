@@ -537,6 +537,8 @@ export async function payApplicant(userId: string, appId: string, personName = "
     if (!ac) throw new BizError("They weren't found.");
     const t = await payModels(userId, [{ id: String(ac.id), name: String(ac.name) }], Number(a.fee), await studioName(userId), personName, true);
     await sql()`update pica_casting_apps set paid = true where id = ${appId}`;
+    // 📷 …and an open photoshoot with her in the DMs counts it as paid too.
+    await sql()`update pica_dm_shoots set paid = paid + ${t} where user_id = ${userId} and account_id = ${ac.id} and ended_at is null`.catch(() => {});
     await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${ac.id}, 'assistant', ${`Got the payment — thank you!! 🙏`})`.catch(() => {});
     return t;
   }
