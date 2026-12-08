@@ -1,6 +1,7 @@
 // 📣 Casting calls. A post from your agency says what the shoot is (title, attire, how daring the look is, pay).
 // Each of your characters sees it and decides for herself from her own sliders and personality — some sign up,
 // some pass — and says why in her own words. You see who signed up, book the ones you want and pay them.
+// You can raise/lower pay after posting (everyone reconsiders), and set how many models you need (1–8; blank = up to 8).
 import { sql } from "./db";
 import { scrub } from "./secrets";
 import { writeText } from "./llm";
@@ -16,6 +17,7 @@ const ensure = () => (ready ??= (async () => {
   await sql()`create table if not exists pica_casting_apps (id uuid primary key default gen_random_uuid(), casting_id uuid not null, user_id uuid not null, character_id uuid, decision text not null, reason text not null default '', status text not null default 'applied', paid boolean not null default false, created_at timestamptz not null default now())`;
   await sql()`alter table pica_casting_apps alter column character_id drop not null`;
   await sql()`alter table pica_casting_apps add column if not exists account_id uuid`;
+  await sql()`alter table pica_castings add column if not exists slots int not null default 0`;
 })().catch(() => { ready = null; }));
 
 // Keep in sync with BOLD in app/casting.tsx. High end is fully explicit — characters must understand that.
@@ -42,9 +44,12 @@ function boldNote(boldness: number): string {
 }
 
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
+/** slots 0 = open (cap 8 booked); 1–8 = that many needed. */
+const clampSlots = (n: number) => Math.max(0, Math.min(8, Math.round(Number(n) || 0)));
+const maxBook = (slots: number) => (slots > 0 ? slots : 8);
 
-export type CastIn = { title: string; attire: string; details: string; fee: number; boldness: number };
-export type CastTag = { id: string; title: string; attire: string; fee: number; boldness: number; signed: number };
+export type CastIn = { title: string; attire: string; details: string; fee: number; boldness: number; slots?: number };
+export type CastTag = { id: string; title: string; attire: string; fee: number; boldness: number; slots: number; signed: number; booked: number };
 
 /** How comfortable she is with a daring look, 0–10, from her own sliders. */
 export function comfortOf(traits: unknown): number {
@@ -71,22 +76,19 @@ export function wouldApply(traits: unknown, c: { fee: number; boldness: number }
   const fee = c.fee;
   const b = c.boldness;
 
-  // Base comfort vs how daring the look is
   let score = comfortOf(traits) - b;
 
-  // Public posting hesitation — stronger the bolder the look
   if (b >= 10) score -= of ? 1 : 4.5;
   else if (b >= 9) score -= of ? 0.5 : 3;
   else if (b >= 8) score -= of ? 0 : 2;
   else if (b >= 6) score -= of ? 0 : 0.8;
 
-  // Pay: extreme needs real money. Under $1000 on boldest, almost nobody non-OF accepts.
   if (b >= 10) {
-    if (fee >= 2000) score += of ? 5 : 4;       // $2k: more will try once
-    else if (fee >= 1000) score += of ? 4 : 2.5; // $1k threshold for majority of open types
-    else if (fee >= 700) score += of ? 2 : 0.3;  // $700: only the very open / OF
+    if (fee >= 2000) score += of ? 5 : 4;
+    else if (fee >= 1000) score += of ? 4 : 2.5;
+    else if (fee >= 700) score += of ? 2 : 0.3;
     else if (fee >= 500) score += of ? 1 : -1;
-    else score += of ? 0 : -2.5;                 // cheap + explicit = hard no
+    else score += of ? 0 : -2.5;
   } else if (b >= 9) {
     if (fee >= 2000) score += 3.5;
     else if (fee >= 1000) score += 2.5;
@@ -99,10 +101,9 @@ export function wouldApply(traits: unknown, c: { fee: number; boldness: number }
     else if (fee > 0) score += 0.5;
   }
 
-  // Hard gates on boldest for non-OF
   if (b >= 10 && !of) {
     if (t.suggestive < 6) score -= 3;
-    if (t.suggestive < 4) return false; // won't even consider full explicit public
+    if (t.suggestive < 4) return false;
     if (fee < 500) return false;
   } else if (b >= 9 && !of && t.suggestive < 3) {
     return false;
@@ -110,13 +111,12 @@ export function wouldApply(traits: unknown, c: { fee: number; boldness: number }
     return false;
   }
 
-  // Relationship lean helps a little
   if (t.love >= 7) score += 0.8;
   if (t.submissive >= 7) score += 0.6;
-  if (of) score += 1.5; // already public with adult content
+  if (of) score += 1.5;
 
-  score += roll * 2.4 - 1.2; // less randomness so pay/boldness dominate
-  return score >= 0.5; // slightly harder baseline than before
+  score += roll * 2.4 - 1.2;
+  return score >= 0.5;
 }
 
 const plain = (yes: boolean, boldness: number) => yes
@@ -138,27 +138,36 @@ ${explicit ? explicit + "\n" : ""}${publicNote ? publicNote + "\n" : ""}You have
 const say = (userId: string, characterId: string, content: string) =>
   sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'user', ${content.slice(0, 1500)}, ${characterId})`;
 
+function captionFor(call: CastIn, explicit: string): string {
+  const need = call.slots && call.slots > 0 ? `Need: ${call.slots} model${call.slots === 1 ? "" : "s"}` : "";
+  return [`📣 CASTING CALL — ${call.title}`, call.attire && `Look: ${call.attire} (${BOLD_LABELS[call.boldness]})`, explicit, `Pay: ${call.fee ? `${money(call.fee)} per model` : "unpaid"}`, need, call.details].filter(Boolean).join("\n");
+}
+
 /** 📣 Post the casting call to Pica under your agency, and let each character decide.
  *  mediaId (optional 4th arg): example-look photo from the gallery, already consented in the route. */
 export async function createCasting(userId: string, input: CastIn, personName = "", mediaId = ""): Promise<{ postId: string; castingId: string; signed: number; passed: number }> {
   await ensure();
   const title = scrub(input.title).replace(/\s+/g, " ").trim().slice(0, 100);
   if (title.length < 3) throw new BizError("Give the casting call a title.");
-  const call: CastIn = { title, attire: scrub(input.attire).replace(/\s+/g, " ").trim().slice(0, 80), details: scrub(input.details).trim().slice(0, 600),
-    fee: Math.max(0, Math.min(MAX_FEE, Math.round(Number(input.fee) || 0))), boldness: Math.max(0, Math.min(10, Math.round(Number(input.boldness) || 0))) };
+  const call: CastIn = {
+    title,
+    attire: scrub(input.attire).replace(/\s+/g, " ").trim().slice(0, 80),
+    details: scrub(input.details).trim().slice(0, 600),
+    fee: Math.max(0, Math.min(MAX_FEE, Math.round(Number(input.fee) || 0))),
+    boldness: Math.max(0, Math.min(10, Math.round(Number(input.boldness) || 0))),
+    slots: clampSlots(input.slots ?? 0),
+  };
   const agency = await studioName(userId);
   const explicit = boldNote(call.boldness);
   const mid = /^[0-9a-f-]{36}$/i.test(mediaId) ? mediaId : null;
-  const cap = [`📣 CASTING CALL — ${call.title}`, call.attire && `Look: ${call.attire} (${BOLD_LABELS[call.boldness]})`, explicit, `Pay: ${call.fee ? `${money(call.fee)} per model` : "unpaid"}`, call.details].filter(Boolean).join("\n");
+  const cap = captionFor(call, explicit);
   const [post] = await sql()`insert into pica_posts (user_id, author_id, kind, caption, photo, media_id, likes_target, seen_at) values (${userId}, null, ${mid ? "photo" : "text"}, ${cap.slice(0, 2100)}, '', ${mid}, ${80 + Math.floor(Math.random() * 400)}, now()) returning id`;
   await sql()`insert into pica_pro_posts (post_id, user_id, studio, models, paid) values (${post.id}, ${userId}, ${agency}, '{}'::text[], 0)`;
-  const [row] = await sql()`insert into pica_castings (user_id, post_id, title, attire, details, fee, boldness) values (${userId}, ${post.id}, ${call.title}, ${call.attire}, ${call.details}, ${call.fee}, ${call.boldness}) returning id`;
-  // Everyone of yours who could see it decides — up to a dozen, so it stays quick.
+  const [row] = await sql()`insert into pica_castings (user_id, post_id, title, attire, details, fee, boldness, slots) values (${userId}, ${post.id}, ${call.title}, ${call.attire}, ${call.details}, ${call.fee}, ${call.boldness}, ${call.slots ?? 0}) returning id`;
   const ids = (await sql()`select id from chat_characters where created_by = ${userId} and (owner_id is null or intro_status = 'accepted')`).map(r => String(r.id)).sort(() => Math.random() - 0.5).slice(0, 12);
   const chars = (await Promise.all(ids.map(id => getCharacterFor(userId, id).catch(() => null)))).filter((c): c is Character => !!c);
   let signed = 0;
   await Promise.all(chars.map(async c => {
-    // explicit_ok / OF-style bios skip a lot of public-explicit hesitation
     const openText = `${c.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${c.personality || ""} ${c.backstory || ""}`;
     const yes = wouldApply(c.traits, call, Math.random(), openText);
     const reason = await reasonFor(c, yes, call, agency, personName);
@@ -168,7 +177,6 @@ export async function createCasting(userId: string, input: CastIn, personName = 
       await say(userId, c.id, `📣 You saw ${agency}'s casting call on Pica — "${call.title}" (look: ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness]}; pay: ${call.fee ? money(call.fee) : "none"}). ${explicit ? explicit + " " : ""}You signed up for it knowing what the look level means. ${personName || "They"} runs the agency, and you don't know yet whether you're booked. You said: "${reason}"`);
     }
   }));
-  // 🌐 Pica people (accounts that aren't one of your characters yet) answer too — up to six, deciding the same way.
   const accts = await sql()`select id, name, bio, personality, traits from pica_accounts where user_id = ${userId} and character_id is null order by random() limit 6`.catch(() => []);
   let aTotal = 0;
   await Promise.all(accts.map(async a => {
@@ -188,32 +196,123 @@ ${explicit ? explicit + "\n" : ""}You decided to ${yes ? "SIGN UP" : "PASS"}. Wr
   return { postId: String(post.id), castingId: String(row.id), signed, passed: chars.length + aTotal - signed };
 }
 
+/**
+ * 💵 Change pay after posting. Everyone who already answered reconsiders with the new fee
+ * (booked/paid stay as they are; only applied/pass can flip).
+ */
+export async function updateCastingFee(userId: string, castingId: string, feeIn: number, personName = ""): Promise<{ fee: number; signed: number; changed: number }> {
+  await ensure();
+  if (!/^[0-9a-f-]{36}$/i.test(castingId)) throw new BizError("That casting call wasn't found.");
+  const fee = Math.max(0, Math.min(MAX_FEE, Math.round(Number(feeIn) || 0)));
+  const [c] = await sql()`select id, post_id, title, attire, details, fee, boldness, slots from pica_castings where id = ${castingId} and user_id = ${userId}`;
+  if (!c) throw new BizError("That casting call wasn't found.");
+  if (Number(c.fee) === fee) return { fee, signed: 0, changed: 0 };
+
+  await sql()`update pica_castings set fee = ${fee} where id = ${c.id}`;
+  const call: CastIn = {
+    title: String(c.title),
+    attire: String(c.attire || ""),
+    details: String(c.details || ""),
+    fee,
+    boldness: Number(c.boldness) || 0,
+    slots: clampSlots(c.slots),
+  };
+  const agency = await studioName(userId);
+  const explicit = boldNote(call.boldness);
+  const cap = captionFor(call, explicit);
+  if (c.post_id) await sql()`update pica_posts set caption = ${cap.slice(0, 2100)} where id = ${c.post_id} and user_id = ${userId}`.catch(() => {});
+
+  // Reconsider only people not already booked/paid
+  const apps = await sql()`select id, character_id, account_id, decision, status, paid from pica_casting_apps where casting_id = ${c.id} and user_id = ${userId}`;
+  let changed = 0;
+  let signed = 0;
+  for (const a of apps) {
+    if (a.status === "booked" || a.paid) {
+      if (a.decision === "yes") signed++;
+      continue;
+    }
+    let yes = false;
+    let reason = "";
+    if (a.character_id) {
+      const ch = await getCharacterFor(userId, String(a.character_id)).catch(() => null);
+      if (!ch) continue;
+      const openText = `${ch.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${ch.personality || ""} ${ch.backstory || ""}`;
+      yes = wouldApply(ch.traits, call, Math.random(), openText);
+      reason = await reasonFor(ch, yes, call, agency, personName);
+      if (yes && a.decision !== "yes") {
+        await say(userId, ch.id, `📣 ${agency} updated the pay on "${call.title}" to ${fee ? money(fee) : "unpaid"}. You reconsidered and signed up. You said: "${reason}"`);
+      } else if (!yes && a.decision === "yes") {
+        await say(userId, ch.id, `📣 ${agency} updated the pay on "${call.title}" to ${fee ? money(fee) : "unpaid"}. You reconsidered and decided to pass. You said: "${reason}"`);
+      } else if (yes) {
+        await say(userId, ch.id, `📣 ${agency} updated the pay on "${call.title}" to ${fee ? money(fee) : "unpaid"}. You're still in. You said: "${reason}"`);
+      }
+    } else if (a.account_id) {
+      const [ac] = await sql()`select id, name, bio, personality, traits from pica_accounts where id = ${a.account_id} and user_id = ${userId}`.catch(() => []);
+      if (!ac) continue;
+      yes = wouldApply(ac.traits, call, Math.random(), `${ac.personality || ""} ${ac.bio || ""}`);
+      const raw = await writeText(await brainFor(userId), `You are ${ac.name}, a regular person on a photo-sharing app. ${ac.personality || ac.bio || ""}
+The agency updated pay on casting "${call.title}" to ${fee ? money(fee) : "nothing"} (look: ${BOLD_LABELS[call.boldness]}). You decided to ${yes ? "SIGN UP" : "PASS"}. ONE short line under 140 characters. No quotes.`,
+        "Write your line.", 80, { ms: 15_000 }).catch(() => "");
+      reason = scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
+      if (yes) await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${ac.id}, 'assistant', ${`Saw the updated pay for "${call.title}" (${fee ? money(fee) : "unpaid"}). ${reason}`.slice(0, 1000)})`.catch(() => {});
+    } else continue;
+
+    const prev = a.decision === "yes";
+    if (prev !== yes || reason) {
+      await sql()`update pica_casting_apps set decision = ${yes ? "yes" : "no"}, reason = ${reason}, status = ${yes ? "applied" : "applied"} where id = ${a.id}`;
+      if (prev !== yes) changed++;
+    }
+    if (yes) signed++;
+  }
+  return { fee, signed, changed };
+}
+
 export type App = { id: string; characterId: string | null; accountId: string | null; name: string; portrait: string | null; decision: "yes" | "no"; reason: string; status: string; paid: boolean };
 
 export async function castingFor(userId: string, postId: string): Promise<{ casting: CastTag; apps: App[] } | null> {
   await ensure();
-  const [c] = await sql()`select id, title, attire, fee, boldness from pica_castings where post_id = ${postId} and user_id = ${userId}`;
+  const [c] = await sql()`select id, title, attire, fee, boldness, slots from pica_castings where post_id = ${postId} and user_id = ${userId}`;
   if (!c) return null;
   const rows = await sql()`select a.id, a.character_id, a.account_id, a.decision, a.reason, a.status, a.paid, coalesce(ch.name, ac.name) as name, coalesce(f.url, af.url) as portrait
     from pica_casting_apps a left join chat_characters ch on ch.id = a.character_id left join velo_files f on f.id = ch.portrait_file_id
       left join pica_accounts ac on ac.id = a.account_id left join velo_media am on am.id = ac.avatar_media_id left join velo_files af on af.id = am.file_id
     where a.casting_id = ${c.id} and a.user_id = ${userId} order by (a.decision = 'yes') desc, name`;
   const apps = rows.map(r => ({ id: String(r.id), characterId: r.character_id ? String(r.character_id) : null, accountId: r.account_id ? String(r.account_id) : null, name: String(r.name), portrait: r.portrait ? String(r.portrait) : null, decision: r.decision === "yes" ? "yes" as const : "no" as const, reason: String(r.reason || ""), status: String(r.status), paid: !!r.paid }));
-  return { casting: { id: String(c.id), title: String(c.title), attire: String(c.attire), fee: Number(c.fee), boldness: Number(c.boldness), signed: apps.filter(a => a.decision === "yes").length }, apps };
+  const booked = apps.filter(a => a.status === "booked").length;
+  return {
+    casting: {
+      id: String(c.id),
+      title: String(c.title),
+      attire: String(c.attire),
+      fee: Number(c.fee),
+      boldness: Number(c.boldness),
+      slots: clampSlots(c.slots),
+      signed: apps.filter(a => a.decision === "yes").length,
+      booked,
+    },
+    apps,
+  };
 }
 
-/** ✅ Book one who signed up: she's told she got it. */
+/** ✅ Book one who signed up — only if slots (or open max of 8) are not full. You pick who when too many signed up. */
 export async function bookApplicant(userId: string, appId: string, personName = ""): Promise<boolean> {
   await ensure();
-  const [a] = await sql()`update pica_casting_apps set status = 'booked' where id = ${appId} and user_id = ${userId} and decision = 'yes' and status = 'applied' returning character_id, account_id, casting_id`;
-  if (!a) return false;
-  const [c] = await sql()`select title, fee, boldness from pica_castings where id = ${a.casting_id}`;
-  const explicit = boldNote(Number(c?.boldness) || 0);
-  if (!a.character_id) {
-    await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.account_id}, 'assistant', ${`Just saw I'm booked for "${c?.title}"${Number(c?.fee) ? ` — ${money(Number(c.fee))}` : ""}! So excited. When do you want me?`})`.catch(() => {});
+  const [a] = await sql()`select a.id, a.character_id, a.account_id, a.status, a.decision, a.casting_id from pica_casting_apps a where a.id = ${appId} and a.user_id = ${userId}`;
+  if (!a || a.decision !== "yes" || a.status !== "applied") return false;
+  const [c] = await sql()`select title, fee, boldness, slots from pica_castings where id = ${a.casting_id}`;
+  if (!c) return false;
+  const [cnt] = await sql()`select count(*)::int as n from pica_casting_apps where casting_id = ${a.casting_id} and status = 'booked'`;
+  const limit = maxBook(clampSlots(c.slots));
+  if (Number(cnt?.n || 0) >= limit) throw new BizError(limit < 8 || Number(c.slots) > 0 ? `You only need ${limit} for this shoot — unbook someone or raise the limit.` : "You can book up to 8 people on one casting call.");
+
+  const [upd] = await sql()`update pica_casting_apps set status = 'booked' where id = ${a.id} and user_id = ${userId} and decision = 'yes' and status = 'applied' returning character_id, account_id, casting_id`;
+  if (!upd) return false;
+  const explicit = boldNote(Number(c.boldness) || 0);
+  if (!upd.character_id) {
+    await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${upd.account_id}, 'assistant', ${`Just saw I'm booked for "${c?.title}"${Number(c?.fee) ? ` — ${money(Number(c.fee))}` : ""}! So excited. When do you want me?`})`.catch(() => {});
     return true;
   }
-  await say(userId, String(a.character_id), `📣 You're booked! ${personName || "They"} picked you for "${c?.title}" at ${await studioName(userId)}${Number(c?.fee) ? ` — it pays ${money(Number(c.fee))}` : ""}. ${explicit ? explicit + " " : ""}React the way you really would.`);
+  await say(userId, String(upd.character_id), `📣 You're booked! ${personName || "They"} picked you for "${c?.title}" at ${await studioName(userId)}${Number(c?.fee) ? ` — it pays ${money(Number(c.fee))}` : ""}. ${explicit ? explicit + " " : ""}React the way you really would.`);
   return true;
 }
 
@@ -244,9 +343,19 @@ export async function castingTags(postIds: string[]): Promise<Map<string, CastTa
   const out = new Map<string, CastTag>();
   if (!postIds.length) return out;
   await ensure();
-  const rows = await sql()`select c.post_id, c.id, c.title, c.attire, c.fee, c.boldness,
-      (select count(*)::int from pica_casting_apps a where a.casting_id = c.id and a.decision = 'yes') as signed
+  const rows = await sql()`select c.post_id, c.id, c.title, c.attire, c.fee, c.boldness, c.slots,
+      (select count(*)::int from pica_casting_apps a where a.casting_id = c.id and a.decision = 'yes') as signed,
+      (select count(*)::int from pica_casting_apps a where a.casting_id = c.id and a.status = 'booked') as booked
     from pica_castings c where c.post_id = any(${postIds}::uuid[])`.catch(() => []);
-  for (const r of rows) out.set(String(r.post_id), { id: String(r.id), title: String(r.title), attire: String(r.attire), fee: Number(r.fee), boldness: Number(r.boldness), signed: Number(r.signed) });
+  for (const r of rows) out.set(String(r.post_id), {
+    id: String(r.id),
+    title: String(r.title),
+    attire: String(r.attire),
+    fee: Number(r.fee),
+    boldness: Number(r.boldness),
+    slots: clampSlots(r.slots),
+    signed: Number(r.signed),
+    booked: Number(r.booked),
+  });
   return out;
 }
