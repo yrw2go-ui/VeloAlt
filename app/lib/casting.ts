@@ -167,33 +167,44 @@ export async function createCasting(userId: string, input: CastIn, personName = 
   const ids = (await sql()`select id from chat_characters where created_by = ${userId} and (owner_id is null or intro_status = 'accepted')`).map(r => String(r.id)).sort(() => Math.random() - 0.5).slice(0, 12);
   const chars = (await Promise.all(ids.map(id => getCharacterFor(userId, id).catch(() => null)))).filter((c): c is Character => !!c);
   let signed = 0;
+  let responded = 0; // people who actually replied (yes or spoken no)
   await Promise.all(chars.map(async c => {
     const openText = `${c.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${c.personality || ""} ${c.backstory || ""}`;
     const yes = wouldApply(c.traits, call, Math.random(), openText);
+    // ~50% of rejections are silent: no AI call, no row — saves credits
+    if (!yes && Math.random() < 0.5) return;
     const reason = await reasonFor(c, yes, call, agency, personName);
     await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${row.id}, ${userId}, ${c.id}, ${yes ? "yes" : "no"}, ${reason})`;
+    responded++;
     if (yes) {
       signed++;
       await say(userId, c.id, `📣 You saw ${agency}'s casting call on Pica — "${call.title}" (look: ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness]}; pay: ${call.fee ? money(call.fee) : "none"}). ${explicit ? explicit + " " : ""}You signed up for it knowing what the look level means. ${personName || "They"} runs the agency, and you don't know yet whether you're booked. You said: "${reason}"`);
     }
   }));
   const accts = await sql()`select id, name, bio, personality, traits from pica_accounts where user_id = ${userId} and character_id is null order by random() limit 6`.catch(() => []);
-  let aTotal = 0;
   await Promise.all(accts.map(async a => {
     const yes = wouldApply(a.traits, call, Math.random(), `${a.personality || ""} ${a.bio || ""}`);
-    const raw = await writeText(await brainFor(userId), `You are ${a.name}, a regular person on a photo-sharing app. ${a.personality || a.bio || ""}
+    // ~50% of rejections are silent: no AI call, no row
+    if (!yes && Math.random() < 0.5) return;
+    let reason = "";
+    if (yes) {
+      const raw = await writeText(await brainFor(userId), `You are ${a.name}, a regular person on a photo-sharing app. ${a.personality || a.bio || ""}
 You just saw a casting call from ${agency}, a modeling agency: "${call.title}" — the look is ${call.attire || "not specified"}, rated ${BOLD_LABELS[call.boldness]}, paying ${call.fee ? money(call.fee) : "nothing"}.
-${explicit ? explicit + "\n" : ""}You decided to ${yes ? "SIGN UP" : "PASS"}. Write what you'd message the agency in ONE short line (under 140 characters), in your own voice. No quotation marks. Output only the line.`,
-      "Write your line.", 80, { ms: 15_000 }).catch(() => "");
-    const reason = scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
+${explicit ? explicit + "\n" : ""}You decided to SIGN UP. Write what you'd message the agency in ONE short line (under 140 characters), in your own voice. No quotation marks. Output only the line.`,
+        "Write your line.", 80, { ms: 15_000 }).catch(() => "");
+      reason = scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(true, call.boldness);
+    } else {
+      // Spoken pass: use free stock line — no AI spend
+      reason = plain(false, call.boldness);
+    }
     await sql()`insert into pica_casting_apps (casting_id, user_id, account_id, decision, reason) values (${row.id}, ${userId}, ${a.id}, ${yes ? "yes" : "no"}, ${reason})`;
-    aTotal++;
+    responded++;
     if (yes) {
       signed++;
       await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.id}, 'assistant', ${`Hi! I saw your casting call for "${call.title}". ${reason}`.slice(0, 1000)})`.catch(() => {});
     }
   }));
-  return { postId: String(post.id), castingId: String(row.id), signed, passed: chars.length + aTotal - signed };
+  return { postId: String(post.id), castingId: String(row.id), signed, passed: Math.max(0, responded - signed) };
 }
 
 /**
@@ -238,7 +249,12 @@ export async function updateCastingFee(userId: string, castingId: string, feeIn:
       if (!ch) continue;
       const openText = `${ch.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${ch.personality || ""} ${ch.backstory || ""}`;
       yes = wouldApply(ch.traits, call, Math.random(), openText);
-      reason = await reasonFor(ch, yes, call, agency, personName);
+      // AI only when signing up (or flipping off a prior yes). Still-no stays cheap/silent.
+      if (yes || a.decision === "yes") {
+        reason = await reasonFor(ch, yes, call, agency, personName);
+      } else {
+        reason = plain(false, call.boldness);
+      }
       if (yes && a.decision !== "yes") {
         await say(userId, ch.id, `📣 ${agency} updated the pay on "${call.title}" to ${fee ? money(fee) : "unpaid"}. You reconsidered and signed up. You said: "${reason}"`);
       } else if (!yes && a.decision === "yes") {
@@ -250,11 +266,15 @@ export async function updateCastingFee(userId: string, castingId: string, feeIn:
       const [ac] = await sql()`select id, name, bio, personality, traits from pica_accounts where id = ${a.account_id} and user_id = ${userId}`.catch(() => []);
       if (!ac) continue;
       yes = wouldApply(ac.traits, call, Math.random(), `${ac.personality || ""} ${ac.bio || ""}`);
-      const raw = await writeText(await brainFor(userId), `You are ${ac.name}, a regular person on a photo-sharing app. ${ac.personality || ac.bio || ""}
-The agency updated pay on casting "${call.title}" to ${fee ? money(fee) : "nothing"} (look: ${BOLD_LABELS[call.boldness]}). You decided to ${yes ? "SIGN UP" : "PASS"}. ONE short line under 140 characters. No quotes.`,
-        "Write your line.", 80, { ms: 15_000 }).catch(() => "");
-      reason = scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
-      if (yes) await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${ac.id}, 'assistant', ${`Saw the updated pay for "${call.title}" (${fee ? money(fee) : "unpaid"}). ${reason}`.slice(0, 1000)})`.catch(() => {});
+      if (yes) {
+        const raw = await writeText(await brainFor(userId), `You are ${ac.name}, a regular person on a photo-sharing app. ${ac.personality || ac.bio || ""}
+The agency updated pay on casting "${call.title}" to ${fee ? money(fee) : "nothing"} (look: ${BOLD_LABELS[call.boldness]}). You decided to SIGN UP. ONE short line under 140 characters. No quotes.`,
+          "Write your line.", 80, { ms: 15_000 }).catch(() => "");
+        reason = scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(true, call.boldness);
+        await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${ac.id}, 'assistant', ${`Saw the updated pay for "${call.title}" (${fee ? money(fee) : "unpaid"}). ${reason}`.slice(0, 1000)})`.catch(() => {});
+      } else {
+        reason = plain(false, call.boldness);
+      }
     } else continue;
 
     const prev = a.decision === "yes";
