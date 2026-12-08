@@ -6,7 +6,7 @@ import { availableBrains } from "../../lib/models";
 import { BRAIN_OPTIONS } from "../../lib/brainOptions";
 import { retryChoices, befriendChoices } from "../../lib/pickBrain";
 import { MediaError, mediaReady } from "../../lib/media";
-import { createCasting, castingFor, bookApplicant, payApplicant, updateCastingFee, castingList, signUpPerson, closeCasting, cancelCasting } from "../../lib/casting";
+import { createCasting, castingFor, bookApplicant, payApplicant, updateCastingFee, castingList, signUpPerson, signUpCharacter, closeCasting, cancelCasting } from "../../lib/casting";
 import { BizError, postShoot, studioName } from "../../lib/shootBiz";
 import { getCharacterFor } from "../../lib/characters";
 import { askToPost, pictureOf, postedAnyway } from "../../lib/proConsent";
@@ -423,6 +423,18 @@ export async function POST(req: NextRequest) {
         if (!UUID.test(String(b.id || ""))) return bad("That casting call wasn't found.");
         try { return NextResponse.json({ ...(await closeCasting(me, String(b.id), String(u7?.name || ""))), wallet: await walletFor(me) }); }
         catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
+      }
+      case "casting.signupChars": {
+        const [u9] = await sql()`select name from users where id = ${me}`;
+        const ids = (Array.isArray(b.characterIds) ? b.characterIds : []).map(String).filter((x: string) => UUID.test(x)).slice(0, 12);
+        if (!ids.length || !UUID.test(String(b.castingId || ""))) return bad("Pick a casting call and who to sign up.");
+        const done: string[] = [], failed: string[] = [];
+        for (const cid of ids) {
+          try { await signUpCharacter(me, cid, String(b.castingId), String(u9?.name || "")); done.push(cid); }
+          catch (e) { if (e instanceof BizError) failed.push(e.message); else throw e; }
+        }
+        if (!done.length && failed.length) return bad(failed[0]);
+        return NextResponse.json({ signed: done.length, failed });
       }
       case "casting.signup": {
         const [u8] = await sql()`select name from users where id = ${me}`;
