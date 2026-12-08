@@ -1,5 +1,6 @@
 "use client";
 // 📣 Casting calls: post one from your agency, then see who signed up (and why or why not), book them and pay them.
+// After posting you can change the pay (everyone reconsiders) and set how many models you need (1–8; blank = up to 8).
 import { useEffect, useState } from "react";
 import { api } from "./lib/api";
 import { useBack } from "./lib/back";
@@ -8,7 +9,8 @@ const LOOKS = ["Swimwear", "Athletic / fitness", "Evening gown / formal", "Casua
 // Keep in sync with BOLD_LABELS in app/lib/casting.ts — top end is explicit.
 const BOLD = ["fully modest", "modest", "casual and covered", "everyday fashion", "fitted and stylish", "swimwear / athletic", "swimwear, a bit daring", "daring", "very daring, partial nudity possible", "bold / nude possible", "boldest (explicit nudity and sexuality possible)"];
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
-const FEES = [0, 250, 500, 1000];
+const FEES = [0, 250, 500, 1000, 2000];
+const SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8]; // 0 = no fixed limit (up to 8)
 
 const overlay = { position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 3200 } as const;
 const card = { width: "100%", maxWidth: 560, maxHeight: "92dvh", overflowY: "auto", borderBottomLeftRadius: 0, borderBottomRightRadius: 0, display: "flex", flexDirection: "column", gap: 10, padding: 14 } as const;
@@ -17,13 +19,14 @@ const logo = { borderRadius: "50%" } as const;
 /** 📣 Write the casting call and post it.
  *  pic (optional): example-look photo from the gallery — sent as mediaId. */
 export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: string; url: string }; onClose: () => void; onPosted: (postId: string) => void }) {
-  useBack(true, onClose); // the phone's back button closes this, one step at a time
+  useBack(true, onClose);
   const [title, setTitle] = useState("");
   const [look, setLook] = useState(LOOKS[0]);
   const [other, setOther] = useState("");
   const [details, setDetails] = useState("");
   const [fee, setFee] = useState("500");
   const [bold, setBold] = useState(5);
+  const [slots, setSlots] = useState(0); // 0 = open up to 8
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState<{ postId: string; signed: number; passed: number } | null>(null);
@@ -37,6 +40,7 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
         details,
         fee: Number(fee) || 0,
         boldness: bold,
+        slots,
         ...(pic?.mediaId ? { mediaId: pic.mediaId } : {}),
       }));
     }
@@ -53,7 +57,7 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
         {done ? (
           <>
             <div style={{ fontSize: 15 }}>✅ Posted on Pica. <b>{done.signed}</b> signed up, <b>{done.passed}</b> passed.</div>
-            <div className="muted" style={{ fontSize: 12 }}>Open the post to see who signed up, why the others passed, and to book and pay.</div>
+            <div className="muted" style={{ fontSize: 12 }}>Open the post to see who signed up, why the others passed, and to book and pay. You can change the pay later — everyone will reconsider.</div>
             <button className="btn" onClick={() => onPosted(done.postId)} data-testid="casting-done">Done</button>
           </>
         ) : (
@@ -77,6 +81,12 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
               <span className="muted" style={{ fontWeight: 500, fontSize: 11 }}>Each of them decides from her own personality — a bolder look means fewer say yes. At the top end, the shoot can be fully explicit (nudity / sexual content).</span>
             </label>
             <textarea value={details} onChange={e => setDetails(e.target.value)} rows={3} maxLength={600} data-testid="casting-details" placeholder="What's the shoot, where, when, what you're looking for…" style={{ resize: "vertical", borderRadius: 12 }} />
+            <label style={{ fontSize: 13, fontWeight: 700 }}>Models needed
+              <select value={slots} onChange={e => setSlots(Number(e.target.value))} data-testid="casting-slots" style={{ marginTop: 4, display: "block", width: "100%" }}>
+                {SLOTS.map(n => <option key={n} value={n}>{n === 0 ? "No fixed limit (up to 8)" : `${n}`}</option>)}
+              </select>
+              <span className="muted" style={{ fontWeight: 500, fontSize: 11 }}>If more people sign up than you need, you choose who to book.</span>
+            </label>
             <div style={{ fontSize: 13, fontWeight: 700 }}>💵 Pay per model
               <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
                 <input value={fee} onChange={e => setFee(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" data-testid="casting-fee" aria-label="Pay per model" style={{ width: 110, borderRadius: 12 }} />
@@ -93,15 +103,16 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
 }
 
 type App = { id: string; characterId: string | null; accountId: string | null; name: string; portrait: string | null; decision: "yes" | "no"; reason: string; status: string; paid: boolean };
-type Got = { casting: { id: string; title: string; attire: string; fee: number; boldness: number; signed: number }; apps: App[]; wallet: number };
+type Got = { casting: { id: string; title: string; attire: string; fee: number; boldness: number; slots: number; signed: number; booked: number }; apps: App[]; wallet: number };
 
-/** 👀 Who signed up, who passed and why — book the ones you want, then pay them. */
+/** 👀 Who signed up, who passed and why — book the ones you want (up to slots / 8), change pay to resend reconsider, then pay them. */
 export function ApplicantsSheet({ postId, onClose, onReach }: { postId: string; onClose: () => void; onReach?: (a: { characterId: string | null; accountId: string | null }) => void }) {
-  useBack(true, onClose); // the phone's back button closes this, one step at a time
+  useBack(true, onClose);
   const [g, setG] = useState<Got | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
-  const load = () => api<Got>("/api/pica", { action: "casting.get", id: postId }).then(setG).catch(e => setErr(e instanceof Error ? e.message : "Couldn't load it."));
+  const [editFee, setEditFee] = useState("");
+  const load = () => api<Got>("/api/pica", { action: "casting.get", id: postId }).then(r => { setG(r); setEditFee(String(r.casting.fee)); }).catch(e => setErr(e instanceof Error ? e.message : "Couldn't load it."));
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const act = async (a: App, action: "casting.book" | "casting.pay") => {
     setBusy(a.id); setErr("");
@@ -109,6 +120,21 @@ export function ApplicantsSheet({ postId, onClose, onReach }: { postId: string; 
     catch (e) { setErr(e instanceof Error ? e.message : "That didn't go through."); }
     setBusy("");
   };
+  const saveFee = async () => {
+    if (!g) return;
+    const n = Number(editFee) || 0;
+    if (n === g.casting.fee) return;
+    setBusy("fee"); setErr("");
+    try {
+      await api("/api/pica", { action: "casting.updateFee", castingId: g.casting.id, fee: n });
+      await load();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't update pay."); }
+    setBusy("");
+  };
+  const slots = g?.casting.slots ?? 0;
+  const limit = slots > 0 ? slots : 8;
+  const booked = g?.casting.booked ?? 0;
+  const full = booked >= limit;
   const row = (a: App) => (
     <div key={a.id} data-testid={`applicant-${a.name}`} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 0", borderTop: "1px solid var(--border)" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -118,7 +144,11 @@ export function ApplicantsSheet({ postId, onClose, onReach }: { postId: string; 
         <div className="muted" style={{ fontSize: 13 }}>&ldquo;{a.reason}&rdquo;</div>
       </div>
       {a.decision === "yes" && onReach && <button className="ghost" onClick={() => { onReach({ characterId: a.characterId, accountId: a.accountId }); onClose(); }} data-testid={`reach-${a.name}`} style={{ padding: "4px 10px", fontSize: 13 }}>💬 Reach out</button>}
-      {a.decision === "yes" && a.status === "applied" && <button className="btn" disabled={!!busy} onClick={() => act(a, "casting.book")} data-testid={`book-${a.name}`} style={{ padding: "4px 12px", fontSize: 13 }}>{busy === a.id ? "…" : "Book"}</button>}
+      {a.decision === "yes" && a.status === "applied" && (
+        <button className="btn" disabled={!!busy || full} onClick={() => act(a, "casting.book")} data-testid={`book-${a.name}`} style={{ padding: "4px 12px", fontSize: 13 }} title={full ? `Already booked ${booked}/${limit}` : undefined}>
+          {busy === a.id ? "…" : full ? "Full" : "Book"}
+        </button>
+      )}
       {a.status === "booked" && !a.paid && !!g && g.casting.fee > 0 && <button className="btn" disabled={!!busy} onClick={() => act(a, "casting.pay")} data-testid={`pay-${a.name}`} style={{ padding: "4px 12px", fontSize: 13 }}>{busy === a.id ? "…" : `Pay ${money(g.casting.fee)}`}</button>}
     </div>
   );
@@ -130,7 +160,33 @@ export function ApplicantsSheet({ postId, onClose, onReach }: { postId: string; 
           <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
         </div>
         {!g && !err && <div className="muted">Loading…</div>}
-        {g && <div className="muted" style={{ fontSize: 12 }}>{g.casting.attire} · {g.casting.fee ? `${money(g.casting.fee)} per model` : "unpaid"} · you have {money(g.wallet)}</div>}
+        {g && (
+          <div className="muted" style={{ fontSize: 12 }}>
+            {g.casting.attire}
+            {" · "}
+            {slots > 0 ? `need ${slots}` : "up to 8"}
+            {" · "}
+            booked {booked}/{limit}
+            {" · "}
+            you have {money(g.wallet)}
+          </div>
+        )}
+        {g && (
+          <div style={{ fontSize: 13, fontWeight: 700 }}>
+            💵 Pay per model
+            <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <input value={editFee} onChange={e => setEditFee(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" data-testid="casting-edit-fee" aria-label="Pay per model" style={{ width: 110, borderRadius: 12 }} />
+              {FEES.map(f => <button key={f} type="button" className="ghost" onClick={() => setEditFee(String(f))} style={{ padding: "4px 10px", fontSize: 12 }}>{f ? money(f) : "Unpaid"}</button>)}
+              <button className="btn" disabled={busy === "fee" || (Number(editFee) || 0) === g.casting.fee} onClick={saveFee} data-testid="casting-save-fee" style={{ padding: "4px 12px", fontSize: 13 }}>
+                {busy === "fee" ? "Sending…" : "Update pay & resend"}
+              </button>
+            </div>
+            <div className="muted" style={{ fontWeight: 500, fontSize: 11, marginTop: 4 }}>Changing pay asks everyone to reconsider (booked stay booked).</div>
+          </div>
+        )}
+        {g && full && g.apps.some(a => a.decision === "yes" && a.status === "applied") && (
+          <div className="muted" style={{ fontSize: 12 }}>Slots are full ({booked}/{limit}). Pick carefully — book only who you want.</div>
+        )}
         {g && g.apps.filter(a => a.decision === "yes").map(row)}
         {g && g.apps.some(a => a.decision === "no") && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Passed</div>}
         {g && g.apps.filter(a => a.decision === "no").map(row)}
