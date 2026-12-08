@@ -293,8 +293,8 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
   let at = 0;
   const groupSubject = people ? `${people.length} people in this picture: ${people.map(p => p.name).join(", ")}. ` + people.map((p, i) => {
     const n = Math.min(per[i].length, Math.max(0, 4 - at)); const from = at + 1; at += n;
-    return n ? `Reference image${n > 1 ? `s ${from}–${from + n - 1} show` : ` ${from} shows`} ${p.name}; keep her face and look the same.` : p.appearance ? `${p.name}: ${p.appearance}.` : "";
-  }).filter(Boolean).join(" ") + ` ${fill(w.group, {})} ` : "";
+    return n ? `Reference image${n > 1 ? `s ${from}–${from + n - 1} show` : ` ${from} shows`} ${p.name}; use it only for her face, hair and body — NOT her clothes or the background it was taken in.` : p.appearance ? `${p.name}: ${p.appearance}.` : "";
+  }).filter(Boolean).join(" ") + ` ${fill(w.group, {})} The reference images of the people are only for faces, hair and bodies: the clothes are exactly what the description says (swimwear if it says swimwear), and the background is only what the description and any location or backdrop reference say — never the clothes or background of the people's own reference images. ` : "";
   const many = refs.length > 1, mine = meRefs.length > 1, theirs = oRefs.length > 1;
   const both = fill(w.ref_both, { her: ctx.who, s: mine ? "s" : "", s_v: mine ? "" : "s" });
   const subject = people ? groupSubject : o
@@ -314,7 +314,7 @@ export async function startMedia(userId: string, input: unknown, ctx: { inPlace?
   const outfit = refs.length && !prev ? `${fill(w.outfit, {})} ` : "";
   // ✍️ Raw means raw: the words go to the picture service exactly as written, with nothing put in
   // front of them — the same for a picture of the two of you as for a peek.
-  const prompt = ctx.raw ? (picked || studioText ? `${desc} ${picked ? placeNote : ""}${studioText}`.trim() : desc) : `${subject}${placeNote}${studioText}${desc}. ${outfit}${framing}${withMe && !o && !people && ctx.mood ? `${ctx.mood} ` : ""}${style}, ${kind === "image" ? w.tail_image : w.tail_video}.`.slice(0, 1500);
+  const prompt = ctx.raw ? (picked || studioText ? `${desc} ${picked ? placeNote : ""}${studioText}`.trim() : desc) : `${subject}${placeNote}${studioText}${desc}. ${outfit}${framing}${withMe && !o && !people && ctx.mood ? `${ctx.mood} ` : ""}${style}, ${kind === "image" ? w.tail_image : w.tail_video}.`.slice(0, people ? 2000 : 1500); // a group has more to say (who is who, the backdrop), so it gets more room before anything is cut
   // 🖼️ The Seedream they picked in Settings (or one they added there); videos keep their own picker.
   const model = kind === "image"
     ? imageModelFor(u?.image_model, u?.image_models, !!ref || placeRefs.length > 0 || !!ctx.studio).model
