@@ -99,6 +99,7 @@ function Events({ refresh, onChat, onGroup }: { refresh: number; onChat?: (id: s
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 600 }}>{e.title}</div>
             {e.details && <div className="muted" style={{ fontSize: 12 }}>{e.details}</div>}
+            {e.shoot && e.day <= today && <button className="btn" onClick={() => void startShoot(e)} data-testid="event-start" style={{ padding: "6px 16px", fontSize: 14, marginTop: 6 }}>▶ Start</button>}
             {!!e.who.length && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
                 {e.who.map(w => (
@@ -110,7 +111,6 @@ function Events({ refresh, onChat, onGroup }: { refresh: number; onChat?: (id: s
               </div>
             )}
           </div>
-          {e.shoot && e.day <= today && <button className="btn" onClick={() => void startShoot(e)} data-testid="event-start" style={{ padding: "4px 12px", fontSize: 13 }}>▶ Start</button>}
           <button onClick={() => edit(e)} aria-label={`Edit ${e.title}`} data-testid="event-edit" style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: 16 }}>✏️</button>
           <button onClick={() => void del(e)} aria-label={`Delete ${e.title}`} style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: 16 }}>🗑️</button>
         </div>
