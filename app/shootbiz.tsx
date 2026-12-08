@@ -1,5 +1,6 @@
 "use client";
 // 📸 Your modeling business: post a shot from the shoot on Pica as professional work, and pay the models.
+import { showEarned } from "./earned";
 import { useEffect, useState } from "react";
 import { data } from "./lib/api";
 import { useBack } from "./lib/back";
@@ -30,7 +31,8 @@ export function ShootBizSheet({ scope, onClose, onLeave }: { scope: { characterI
   const run = async (action: "studio.biz.post" | "studio.biz.pay") => {
     setBusy(true); setErr(""); setMsg("");
     try {
-      const r = await data<{ paid?: number; earned?: number; wallet: number }>(action, { ...scope, mediaId: shot, caption, studio, modelIds: who, fee: feeN });
+      const r = await data<{ paid?: number; earned?: number; bankBefore?: number; bankAfter?: number; wallet: number }>(action, { ...scope, mediaId: shot, caption, studio, modelIds: who, fee: feeN });
+      if (action === "studio.biz.post") showEarned({ earned: r.earned || 0, before: r.bankBefore || 0, after: r.bankAfter || 0 });
       setSt(s => (s ? { ...s, wallet: r.wallet, studio: studio.trim() || s.studio } : s));
       setMsg(action === "studio.biz.post" ? `✅ Posted on Pica${r.paid ? ` — paid ${money(r.paid)}` : ""}${r.earned ? ` · +${money(r.earned)} to your bank` : ""}.` : `✅ Paid ${money(r.paid || 0)}.`);
     } catch (e) { setErr(e instanceof Error ? e.message : "That didn't go through."); }

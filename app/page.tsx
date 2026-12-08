@@ -21,6 +21,7 @@ import Gallery from "./gallery";
 import AboutCard from "./about";
 import CheckinsCard from "./notify";
 import Today from "./today";
+import { EarnedHost } from "./earned";
 import Memory from "./memory";
 import { timeZone } from "./lib/tz";
 import ProCard, { AdminCard, PauseCard, GiftsAdminCard, BrainCard, PersonalityCard, ReplyLengthCard, PictureCard, VideoCard, WordingCard, CommentsCard, PlacesCard, UsageCard, type Profile } from "./pro";
@@ -574,6 +575,7 @@ function Main({ userId, onOut }: { userId: string; onOut: () => void }) {
       {makingGroup && <GroupMaker chars={chars} name={name} onClose={() => setMakingGroup(false)} onMade={g => { setGroups(gs => [g, ...gs]); setGroupId(g.id); setMakingGroup(false); }} />}
       {newChar && <NewCharacterSheet onClose={() => setNewChar(false)} onBlank={() => { setDraft(null); setNewChar(false); setEditing("new"); }} onDraft={d => { setDraft(d); setNewChar(false); setEditing("new"); }} />}
       <ConfirmHost />
+      <EarnedHost />
     </div>
   );
 }

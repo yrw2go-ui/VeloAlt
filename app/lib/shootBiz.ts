@@ -68,7 +68,7 @@ export type ProTag = { studio: string; models: string[]; paid: number };
 /** 💵 What the studio earns for every pro picture posted on Pica. */
 export const POST_EARNS = 1500;
 
-export async function postShoot(userId: string, a: { mediaId: string; caption: string; studio: string; models: Model[]; fee: number; personName?: string }): Promise<{ postId: string; paid: number; earned: number }> {
+export async function postShoot(userId: string, a: { mediaId: string; caption: string; studio: string; models: Model[]; fee: number; personName?: string }): Promise<{ postId: string; paid: number; earned: number; bankBefore: number; bankAfter: number }> {
   await ensure();
   const studio = scrub(a.studio).replace(/\s+/g, " ").trim().slice(0, 60);
   if (studio.length < 2) throw new BizError("Name your modeling studio first.");
@@ -87,8 +87,9 @@ export async function postShoot(userId: string, a: { mediaId: string; caption: s
     await sql()`insert into pica_comments (post_id, user_id, name, text, created_at) values (${post.id}, ${userId}, ${names[i]}, ${picks[i]}, ${new Date(Date.now() + (5 + i * 40 + Math.floor(Math.random() * 30)) * 60_000).toISOString()})`;
   for (const mod of a.models)
     await say(userId, mod.id, `💵 ${a.personName || "They"} posted a shot from the shoot on Pica under their modeling studio${studio ? ` "${studio}"` : ""}, with you credited as a model${paid ? " — and you were paid for it" : ""}. It's out there as professional work now.`);
-  await sql()`update users set bank = bank + ${POST_EARNS} where id = ${userId}`.catch(() => {});
-  return { postId: String(post.id), paid, earned: POST_EARNS };
+  const [bk] = await sql()`update users set bank = bank + ${POST_EARNS} where id = ${userId} returning bank`.catch(() => []);
+  const bankAfter = Number(bk?.bank ?? 0);
+  return { postId: String(post.id), paid, earned: POST_EARNS, bankBefore: Math.round((bankAfter - POST_EARNS) * 100) / 100, bankAfter };
 }
 
 /** The professional tags for a page of posts. */
