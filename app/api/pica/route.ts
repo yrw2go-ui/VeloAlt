@@ -12,6 +12,7 @@ import { getCharacterFor } from "../../lib/characters";
 import { askToPost, pictureOf, postedAnyway } from "../../lib/proConsent";
 import { walletFor } from "../../lib/giftsDb";
 import { dmPlans, addDmPlan, setDmPlan, PlanError } from "../../lib/picaPlans";
+import { shootState, startShoot, payShoot, endShoot } from "../../lib/picaShoot";
 import { dmThreads, dmUnread, dmOpen, dmSend, dmSendPhoto, dmPhotoMake, dmBrain, dmMyPhotoDraft, dmMyPhoto, dmSendMine, DmError, dmDelete, dmEdit } from "../../lib/picaDm";
 import { ensurePicaDays, picaFeed, picaComments, picaLike, picaSeen, picaComment, picaPost, picaLooked, picaFollow, picaProfile, picaSave, picaSetAvatar, picaRefs, picaSavedList, picaFollowing, picaBefriend, picaCounts, picaDeletePost, picaCreateAccount, picaPictureAbout, picaRedoDraft, picaRedo, picaWithMe, picaMe, picaMeBio, picaBio, picaPersona, picaLives, picaName, picaHandle, picaCaption, picaCharacters, picaHide, accountFor, picaNew, picaNewPost, picaFromPhoto, myPhotoDraft, newFaces, picaDeleteAccount, PicaLimit, picaCommentEdit } from "../../lib/picagram";
 
@@ -82,6 +83,20 @@ export async function POST(req: NextRequest) {
         } catch (e) { if (e instanceof DmError) return bad(e.message); throw e; }
       }
       case "dm.plan.set": return (await setDmPlan(me, String(b.planId || ""), b.status === "done" ? "done" : "skipped")) ? NextResponse.json({ ok: true }) : bad("That plan wasn't found.");
+      // 📷 A photoshoot with a Pica person: start, take shots (dm.photo.make), pay, end.
+      case "dm.shoot.state":
+      case "dm.shoot.start":
+      case "dm.shoot.pay":
+      case "dm.shoot.end": {
+        if (!UUID.test(id)) return bad("Unknown account.");
+        try {
+          if (b.action === "dm.shoot.state") return NextResponse.json(await shootState(me, id));
+          if (b.action === "dm.shoot.start") return NextResponse.json(await startShoot(me, id));
+          if (b.action === "dm.shoot.end") { await endShoot(me, id); return NextResponse.json({ ok: true }); }
+          const [u] = await sql()`select name from users where id = ${me}`;
+          return NextResponse.json(await payShoot(me, id, Number(b.fee), String(u?.name || "")));
+        } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
+      }
       case "dm.threads": return NextResponse.json({ threads: await dmThreads(me) });
       case "dm.open": return UUID.test(id) ? NextResponse.json(await dmOpen(me, id)) : bad("Unknown account.");
       // 📸 A photo of you: the description to check (step 1), then exactly that (step 2).
