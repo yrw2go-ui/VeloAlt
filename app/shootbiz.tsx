@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { data } from "./lib/api";
 import { useBack } from "./lib/back";
 
-type State = { studio: string; wallet: number; models: { id: string; name: string }[]; shots: { n: number; mediaId: string; url: string; description: string }[] };
+type State = { studio: string; wallet: number; agreed?: number; models: { id: string; name: string }[]; shots: { n: number; mediaId: string; url: string; description: string }[] };
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 const FEES = [100, 250, 500, 1000];
 
@@ -23,6 +23,7 @@ export function ShootBizSheet({ scope, onClose, onLeave }: { scope: { characterI
   useEffect(() => {
     data<State>("studio.biz.state", scope).then(r => {
       setSt(r); setStudio(r.studio); setWho(r.models.map(m => m.id)); setShot(r.shots.at(-1)?.mediaId || "");
+      if (r.agreed) setFee(String(r.agreed)); // 🤝 what was agreed, filled in — change it or clear it
     }).catch(e => setErr(e instanceof Error ? e.message : "Couldn't load the shoot."));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -79,6 +80,7 @@ export function ShootBizSheet({ scope, onClose, onLeave }: { scope: { characterI
                 <input value={fee} onChange={e => setFee(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" data-testid="biz-fee" placeholder="0" aria-label="Fee per model" style={{ width: 110, borderRadius: 12 }} />
                 {FEES.map(f => <button key={f} type="button" className="ghost" onClick={() => setFee(String(f))} style={{ padding: "4px 10px", fontSize: 12 }}>{money(f)}</button>)}
               </div>
+              {!!st.agreed && <div className="muted" style={{ fontWeight: 500, fontSize: 12, marginTop: 4 }}>🤝 Agreed pay: {money(st.agreed)}. Pay more and it counts as a bonus they&apos;ll notice.</div>}
               {feeN > 0 && who.length > 0 && <div className="muted" style={{ fontWeight: 500, fontSize: 12, marginTop: 4 }}>{money(feeN)} × {who.length} = {money(total)}</div>}
             </div>
             {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}

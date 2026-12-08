@@ -6,7 +6,7 @@ import { useBack } from "./lib/back";
 import { confirmAsk } from "./lib/dialog";
 import { PlacePhotoPick } from "./placepick";
 
-type State = { shoot: { id: string; paid: number } | null; shots: { mediaId: string; url: string }[]; wallet: number };
+type State = { shoot: { id: string; paid: number } | null; shots: { mediaId: string; url: string }[]; wallet: number; agreed?: number };
 type Added = { id: string; role: "user" | "assistant"; content: string; created_at: string; media: unknown };
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 const FEES = [100, 250, 500, 1000];
@@ -25,7 +25,8 @@ export function DmShootSheet({ id, who, onClose, onShots }: { id: string; who: s
   const [place, setPlace] = useState(""); // 📍 the studio backdrop for this shot
   const [sameBg, setSameBg] = useState(false); // same background as the first shot
   const [withMe, setWithMe] = useState(false); // 🙋 me in the shot too
-  const load = () => api<State>("/api/pica", { action: "dm.shoot.state", id }).then(setSt).catch(e => setErr(e instanceof Error ? e.message : "Couldn't load it."));
+  const load = () => api<State>("/api/pica", { action: "dm.shoot.state", id }).then(r => { setSt(r); setFee(f => (f === "" && r.agreed && !(r.shoot?.paid) ? String(r.agreed) : f)); }) // 🤝 the agreed amount fills in
+    .catch(e => setErr(e instanceof Error ? e.message : "Couldn't load it."));
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const run = async (what: string, fn: () => Promise<void>) => { setBusy(what); setErr(""); setMsg(""); try { await fn(); } catch (e) { setErr(e instanceof Error ? e.message : "That didn't go through."); } setBusy(""); };
   const start = () => run("start", async () => setSt(await api<State>("/api/pica", { action: "dm.shoot.start", id })));
@@ -70,6 +71,7 @@ export function DmShootSheet({ id, who, onClose, onShots }: { id: string; who: s
             </label>}
             <button className="btn" onClick={shoot} disabled={!!busy || desc.trim().length < 5} data-testid="dm-shoot-take">{busy === "shot" ? `Shooting… about a minute` : "📸 Take shot"}</button>
             <div style={{ fontSize: 13, fontWeight: 700 }}>💵 Pay {who} <span className="muted" style={{ fontWeight: 500 }}>· you have {money(st.wallet)}</span>
+              {!!st.agreed && <div className="muted" style={{ fontWeight: 500, fontSize: 12, marginTop: 2 }}>🤝 Agreed pay: {money(st.agreed)}. Pay more and it counts as a bonus she&apos;ll notice.</div>}
               <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
                 <input value={fee} onChange={e => setFee(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" placeholder="0" aria-label="Amount" data-testid="dm-shoot-fee" style={{ width: 110, borderRadius: 12 }} />
                 {FEES.map(f => <button key={f} type="button" className="ghost" onClick={() => setFee(String(f))} style={{ padding: "4px 10px", fontSize: 12 }}>{money(f)}</button>)}

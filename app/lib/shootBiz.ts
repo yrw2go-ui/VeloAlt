@@ -41,6 +41,20 @@ const say = (userId: string, characterId: string, content: string) =>
 export type Model = { id: string; name: string };
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 
+/** 🤝 What was agreed with each of them: the pay on the casting call they're booked on and haven't been paid for yet. */
+export async function agreedFor(userId: string, ids: string[]): Promise<Map<string, { appId: string; fee: number }>> {
+  const out = new Map<string, { appId: string; fee: number }>();
+  if (!ids.length) return out;
+  const rows = await sql()`select distinct on (a.character_id) a.id, a.character_id, c.fee from pica_casting_apps a join pica_castings c on c.id = a.casting_id
+    where a.user_id = ${userId} and a.character_id = any(${ids}::uuid[]) and a.status = 'booked' and not a.paid and c.fee > 0 order by a.character_id, a.created_at desc`.catch(() => []);
+  for (const r of rows) out.set(String(r.character_id), { appId: String(r.id), fee: Number(r.fee) });
+  return out;
+}
+/** The amount to fill in for a group of them (the most that was agreed with any one). */
+export async function agreedAmount(userId: string, ids: string[]): Promise<number> {
+  return Math.max(0, ...[...(await agreedFor(userId, ids)).values()].map(x => x.fee));
+}
+
 /** 💵 Pay each model the fee out of your spending money (all or nothing), and tell each of them. */
 export async function payModels(userId: string, models: Model[], fee: number, studio: string, personName = "", quiet = false): Promise<number> {
   const per = Math.round(Number(fee) || 0);
@@ -52,9 +66,14 @@ export async function payModels(userId: string, models: Model[], fee: number, st
   if (a.spend < total) throw new BizError(`Not enough spending money — that's ${money(total)} and you have ${money(a.spend)}. Move some across from the bank first.`);
   const [ok] = await sql()`update users set wallet = wallet - ${total} where id = ${userId} and wallet >= ${total} returning wallet`;
   if (!ok) throw new BizError("Not enough spending money for that.");
+  const agreed = await agreedFor(userId, models.map(m => m.id));
   for (const m of models) {
     await sql()`insert into chat_model_pay (user_id, character_id, amount, studio) values (${userId}, ${m.id}, ${per}, ${studio})`;
-    if (!quiet) await say(userId, m.id, `💵 ${personName || "They"} paid you ${money(per)} for modeling in the shoot${studio ? ` for ${studio}` : ""}. It's a paid gig — react the way you really would about being paid for it.`);
+    const deal = agreed.get(m.id);
+    if (deal && per >= deal.fee) await sql()`update pica_casting_apps set paid = true where id = ${deal.appId}`.catch(() => {}); // the casting sheet shows her paid too
+    const extra = deal && per > deal.fee ? per - deal.fee : 0;
+    const bonus = extra ? ` The agreed pay was ${money(deal!.fee)}, so ${money(extra)} of that is an extra bonus / tip on top — you notice that, and you react to it the way you really would (touched, flattered, a little suspicious, or just pleased — depending on your personality and how you feel about them).` : "";
+    if (!quiet) await say(userId, m.id, `💵 ${personName || "They"} paid you ${money(per)} for modeling in the shoot${studio ? ` for ${studio}` : ""}.${bonus} It's a paid gig — react the way you really would about being paid for it.`);
   }
   return total;
 }
