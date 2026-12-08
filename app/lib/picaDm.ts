@@ -13,7 +13,7 @@ import { scrub } from "./secrets";
 import { wornLately, startMedia, MediaError, type Media } from "./media";
 import { availableBrains } from "./models";
 import { brainOrder } from "./pickBrain";
-import { refsOf, myPhotoDraft, myPhotoMake } from "./picagram";
+import { refsOf, myPhotoDraft, myPhotoMake, myRefs } from "./picagram";
 import { isValidTimeZone, zonedParts, formatClock } from "./localTime";
 import { partOfDay } from "./calendar";
 import { cleanTraits } from "./traits";
@@ -99,9 +99,20 @@ export async function dmOpen(userId: string, accountId: string) {
     messages: await messages(userId, accountId) };
 }
 
-async function sendPhotoOf(userId: string, a: Record<string, unknown>, description: string, adult: boolean, raw = false, extra: { placePhotoId?: string; studio?: { url: string; note: string } } = {}): Promise<Media> {
+async function sendPhotoOf(userId: string, a: Record<string, unknown>, description: string, adult: boolean, raw = false, extra: { placePhotoId?: string; studio?: { url: string; note: string }; me?: string } = {}): Promise<Media> {
+  const her = await refsOf(a);
+  // 🙋 The user in the picture too: their own photos go in beside hers, and the words say which is which.
+  let people: { name: string; refs: string[]; appearance: string }[] | undefined;
+  if (extra.me) {
+    const mine = await myRefs(userId).catch(() => [] as string[]);
+    const cap = 4 - (extra.placePhotoId ? 1 : 0) - (extra.studio ? 1 : 0);
+    const herN = Math.min(her.length, Math.max(1, Math.floor(cap / 2) + (cap % 2 ? 1 : 0))), meN = Math.min(mine.length, Math.max(1, Math.floor(cap / 2)));
+    const span = (from: number, n: number) => (n > 1 ? `images ${from}–${from + n - 1} show` : `image ${from} shows`);
+    description = `${description} ${herN ? `Reference ${span(1, herN)} ${a.name}. ` : ""}${meN ? `Reference ${span(herN + 1, meN)} ${extra.me}, who is also in the picture with ${a.name} — keep both faces and bodies the same as in their references.` : `${extra.me} is also in the picture with ${a.name}.`}`;
+    people = [{ name: extra.me, refs: mine, appearance: "" }];
+  }
   return startMedia(userId, { kind: "image", with_me: true, they_asked: true, description },
-    { characterId: a.character_id ? String(a.character_id) : null, who: String(a.name), appearance: String(a.look || ""), refs: await refsOf(a), romantic: adult, offer: false, other: null, pica: true, ...(raw ? { raw: true } : {}), ...(extra.placePhotoId ? { placePhotoId: extra.placePhotoId } : {}), ...(extra.studio ? { studio: extra.studio } : {}) });
+    { characterId: a.character_id ? String(a.character_id) : null, who: String(a.name), appearance: String(a.look || ""), refs: her, ...(people ? { people, mine: true } : {}), romantic: adult, offer: false, other: null, pica: true, ...(raw ? { raw: true } : {}), ...(extra.placePhotoId ? { placePhotoId: extra.placePhotoId } : {}), ...(extra.studio ? { studio: extra.studio } : {}) });
 }
 async function addDm(userId: string, accountId: string, role: "user" | "assistant", content: string, mediaId: string | null = null, delayMs = 0): Promise<Dm> {
   const [r] = await sql()`insert into pica_dms (user_id, account_id, role, content, media_id, created_at, read_at)
@@ -235,7 +246,7 @@ export async function dmSendPhoto(userId: string, accountId: string): Promise<{ 
 }
 
 /** 📸 Send it: exactly what you've got in front of you goes to the picture service, like a peek. */
-export async function dmPhotoMake(userId: string, accountId: string, description: string, opts: { placePhotoId?: string; sameBg?: boolean; shoot?: boolean } = {}): Promise<{ added: Dm[]; note?: string }> {
+export async function dmPhotoMake(userId: string, accountId: string, description: string, opts: { placePhotoId?: string; sameBg?: boolean; shoot?: boolean; withMe?: boolean } = {}): Promise<{ added: Dm[]; note?: string }> {
   const a = await account(userId, accountId);
   const u = await userInfo(userId);
   const photo = scrub(description).replace(/\s+/g, " ").trim().slice(0, 1500);
@@ -244,7 +255,7 @@ export async function dmPhotoMake(userId: string, accountId: string, description
     // 🎬 "Same background": the first shot of this shoot is the reference.
     const first = opts.sameBg ? (await shootState(userId, accountId).catch(() => null))?.shots[0] : null;
     const studio = first ? { url: first.url, note: "Reference image {N} is the first shot of this photo shoot: keep exactly the same background and set as in it." } : undefined;
-    const m = await sendPhotoOf(userId, a, photo, u.adult, true, { ...(opts.placePhotoId && !studio ? { placePhotoId: opts.placePhotoId } : {}), ...(studio ? { studio } : {}) });
+    const m = await sendPhotoOf(userId, a, photo, u.adult, true, { ...(opts.withMe ? { me: u.name || "me" } : {}), ...(opts.placePhotoId && !studio ? { placePhotoId: opts.placePhotoId } : {}), ...(studio ? { studio } : {}) });
     const d = await addDm(userId, accountId, "assistant", "", m.id);
     await sql()`update pica_dms set read_at = now() where id = ${d.id}`;
     const added: Dm[] = [{ ...d, media: { ...m, description: m.description || photo } }];
