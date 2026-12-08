@@ -14,8 +14,9 @@ const overlay = { position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", dis
 const card = { width: "100%", maxWidth: 560, maxHeight: "92dvh", overflowY: "auto", borderBottomLeftRadius: 0, borderBottomRightRadius: 0, display: "flex", flexDirection: "column", gap: 10, padding: 14 } as const;
 const logo = { borderRadius: "50%" } as const;
 
-/** 📣 Write the casting call and post it. */
-export function CastingSheet({ onClose, onPosted }: { onClose: () => void; onPosted: (postId: string) => void }) {
+/** 📣 Write the casting call and post it.
+ *  pic (optional): example-look photo from the gallery — sent as mediaId. */
+export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: string; url: string }; onClose: () => void; onPosted: (postId: string) => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [title, setTitle] = useState("");
   const [look, setLook] = useState(LOOKS[0]);
@@ -28,7 +29,17 @@ export function CastingSheet({ onClose, onPosted }: { onClose: () => void; onPos
   const [done, setDone] = useState<{ postId: string; signed: number; passed: number } | null>(null);
   const post = async () => {
     setBusy(true); setErr("");
-    try { setDone(await api<{ postId: string; signed: number; passed: number }>("/api/pica", { action: "casting.create", title, attire: look === "Other" ? other : look, details, fee: Number(fee) || 0, boldness: bold })); }
+    try {
+      setDone(await api<{ postId: string; signed: number; passed: number }>("/api/pica", {
+        action: "casting.create",
+        title,
+        attire: look === "Other" ? other : look,
+        details,
+        fee: Number(fee) || 0,
+        boldness: bold,
+        ...(pic?.mediaId ? { mediaId: pic.mediaId } : {}),
+      }));
+    }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't post it."); }
     setBusy(false);
   };
@@ -47,6 +58,13 @@ export function CastingSheet({ onClose, onPosted }: { onClose: () => void; onPos
           </>
         ) : (
           <>
+            {pic?.url && (
+              <div className="row" style={{ gap: 10, alignItems: "center" }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={pic.url} alt="Example look" width={56} height={72} style={{ width: 56, height: 72, objectFit: "cover", borderRadius: 8, objectPosition: "top" }} />
+                <span className="muted" style={{ fontSize: 12 }}>Example look from your gallery — models will see this as the reference.</span>
+              </div>
+            )}
             <input value={title} onChange={e => setTitle(e.target.value)} maxLength={100} data-testid="casting-title" placeholder="e.g. Swimsuit magazine cover shoot" aria-label="Casting call title" style={{ borderRadius: 12 }} />
             <label style={{ fontSize: 13, fontWeight: 700 }}>Attire
               <select value={look} onChange={e => setLook(e.target.value)} data-testid="casting-look" style={{ marginTop: 4, display: "block", width: "100%" }}>
