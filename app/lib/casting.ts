@@ -26,6 +26,7 @@ const ensure = () => (ready ??= (async () => {
   await sql()`alter table pica_castings add column if not exists started_group uuid`;
   await sql()`alter table pica_castings add column if not exists closed_at timestamptz`;
   await sql()`alter table pica_castings add column if not exists cancelled boolean not null default false`;
+  await sql()`alter table pica_castings add column if not exists who text not null default 'any'`;
   await sql()`alter table pica_castings add column if not exists slots int not null default 0`;
   // One app per character / per account on a casting — stops duplicate signups
   await sql()`create unique index if not exists pica_casting_apps_cast_char on pica_casting_apps (casting_id, character_id) where character_id is not null`.catch(() => {});
@@ -135,6 +136,9 @@ export function wantedGender(c: { title?: string; attire?: string; details?: str
 }
 
 /** True if this character/account gender is allowed on the call. */
+/** A character counts as male if EITHER her gender setting or her voice says so (the gender setting defaults to female, so a man made with a male voice would otherwise slip into women-only calls). */
+export const genderOfChar = (c: { gender?: string | null; voice_kind?: string | null }): "male" | "female" => (c.gender === "male" || c.voice_kind === "male" ? "male" : "female");
+
 export function genderOk(wanted: "any" | "female" | "male", gender?: string | null): boolean {
   if (wanted === "any") return true;
   const g = String(gender || "").toLowerCase();
@@ -278,14 +282,14 @@ export async function createCasting(userId: string, input: CastIn, personName = 
   const cap = [captionFor(call, explicit), whoLine].filter(Boolean).join("\n");
   const [post] = await sql()`insert into pica_posts (user_id, author_id, kind, caption, photo, media_id, likes_target, seen_at) values (${userId}, null, ${mid ? "photo" : "text"}, ${cap.slice(0, 2100)}, '', ${mid}, ${80 + Math.floor(Math.random() * 400)}, now()) returning id`;
   await sql()`insert into pica_pro_posts (post_id, user_id, studio, models, paid) values (${post.id}, ${userId}, ${agency}, '{}'::text[], 0)`;
-  const [row] = await sql()`insert into pica_castings (user_id, post_id, title, attire, details, fee, boldness, slots, day, at_time) values (${userId}, ${post.id}, ${call.title}, ${call.attire}, ${call.details}, ${call.fee}, ${call.boldness}, ${call.slots ?? 0}, ${String(call.day)}::date, ${String(call.time)}) returning id`;
+  const [row] = await sql()`insert into pica_castings (user_id, post_id, title, attire, details, fee, boldness, slots, day, at_time, who) values (${userId}, ${post.id}, ${call.title}, ${call.attire}, ${call.details}, ${call.fee}, ${call.boldness}, ${call.slots ?? 0}, ${String(call.day)}::date, ${String(call.time)}, ${who}) returning id`;
   const ids = (await sql()`select id from chat_characters where created_by = ${userId} and (owner_id is null or intro_status = 'accepted')`).map(r => String(r.id)).sort(() => Math.random() - 0.5).slice(0, 12);
   const chars = (await Promise.all(ids.map(id => getCharacterFor(userId, id).catch(() => null)))).filter((c): c is Character => !!c);
   let signed = 0;
   let responded = 0; // people who actually replied (yes or spoken no)
   await Promise.all(chars.map(async c => {
     // Females-only / males-only listings: wrong gender never signs up (silent skip)
-    if (!genderOk(who, c.gender)) return;
+    if (!genderOk(who, genderOfChar(c))) return;
     const openText = `${c.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${c.personality || ""} ${c.backstory || ""}`;
     const clash = await conflictFor(userId, c, call);
     // Out of town: no. A work or class clash: she'd have to call off or skip, so only if she really wants it.
@@ -480,7 +484,7 @@ export async function maybeSignUpFromChat(userId: string, characterId: string, u
 
   // Most recent casting (last 14 days) they aren't already yes/booked on
   const [c] = await sql()`
-    select c.id, c.title, c.attire, c.fee, c.boldness, c.details
+    select c.id, c.title, c.attire, c.fee, c.boldness, c.details, c.who
     from pica_castings c
     where c.user_id = ${userId}
       and c.created_at > now() - interval '14 days'
@@ -493,7 +497,7 @@ export async function maybeSignUpFromChat(userId: string, characterId: string, u
     limit 1`.catch(() => []);
   if (!c) return null;
   // Respect females-only / males-only
-  if (!genderOk(wantedGender({ title: String(c.title), attire: String(c.attire || ""), details: String(c.details || "") }), ch.gender)) return null;
+  if (!genderOk(wantedGender({ title: String(c.title), attire: String(c.attire || ""), details: String(c.details || ""), who: String(c.who || "any") }), genderOfChar(ch))) return null;
 
   const reason = scrub(replyText.replace(/\s+/g, " ").trim()).slice(0, 220) || "Okay — I'm in.";
   const [existing] = await sql()`select id, decision from pica_casting_apps where casting_id = ${c.id} and character_id = ${characterId} and user_id = ${userId}`.catch(() => []);
@@ -513,8 +517,14 @@ export async function bookApplicant(userId: string, appId: string, personName = 
   await ensure();
   const [a] = await sql()`select a.id, a.character_id, a.account_id, a.status, a.decision, a.casting_id from pica_casting_apps a where a.id = ${appId} and a.user_id = ${userId}`;
   if (!a || a.decision !== "yes" || a.status !== "applied") return false;
-  const [c] = await sql()`select title, fee, boldness, slots, day::text as day, at_time from pica_castings where id = ${a.casting_id}`;
+  const [c] = await sql()`select title, attire, details, who, fee, boldness, slots, day::text as day, at_time from pica_castings where id = ${a.casting_id}`;
   if (!c) return false;
+  // 🚫 A women-only / men-only call can't book someone who doesn't fit (even one who signed up before this check existed).
+  if (a.character_id) {
+    const who = wantedGender({ title: String(c.title), attire: String(c.attire || ""), details: String(c.details || ""), who: String(c.who || "any") });
+    const ch = await getCharacterFor(userId, String(a.character_id)).catch(() => null);
+    if (ch && !genderOk(who, genderOfChar(ch))) throw new BizError(`This casting call is ${who === "female" ? "women" : "men"} only, so ${ch.name} can't be booked.`);
+  }
   const [cnt] = await sql()`select count(*)::int as n from pica_casting_apps where casting_id = ${a.casting_id} and status = 'booked'`;
   const limit = maxBook(clampSlots(c.slots));
   if (Number(cnt?.n || 0) >= limit) throw new BizError(limit < 8 || Number(c.slots) > 0 ? `You only need ${limit} for this shoot — unbook someone or raise the limit.` : "You can book up to 8 people on one casting call.");
