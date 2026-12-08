@@ -56,3 +56,13 @@ export async function endShoot(userId: string, accountId: string): Promise<void>
   await mine(userId, accountId);
   await sql()`update pica_dm_shoots set ended_at = now() where user_id = ${userId} and account_id = ${accountId} and ended_at is null`;
 }
+
+/** 🎬 What she's told while a shoot is on: it's a photoshoot, and what the shots so far are. */
+export async function shootNote(userId: string, accountId: string): Promise<string> {
+  await ensure();
+  const [s] = await sql()`select started_at from pica_dm_shoots where user_id = ${userId} and account_id = ${accountId} and ended_at is null order by started_at desc limit 1`;
+  if (!s) return "";
+  const rows = await sql()`select m.description from pica_dms d join velo_media m on m.id = d.media_id where d.user_id = ${userId} and d.account_id = ${accountId} and d.role = 'assistant' and d.created_at >= ${s.started_at} order by d.created_at`;
+  const shots = rows.map(r => String(r.description || "").replace(/\s+/g, " ").slice(0, 300)).filter(Boolean);
+  return `YOU'RE IN THE MIDDLE OF A PHOTOSHOOT: they're photographing you right now. ${shots.length ? `Shots so far: ${shots.map((x, i) => `${i + 1}) ${x}`).join(" ")} If they mention "the shot" or "that photo", they mean the latest one — you know exactly what it is, so don't ask which.` : "No shots yet."} Talk like a model on a shoot.\n\n`;
+}
