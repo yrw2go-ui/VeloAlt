@@ -111,6 +111,8 @@ let boostReady: Promise<unknown> | null = null;
 const ensureBoost = () => (boostReady ??= (async () => {
   await sql()`alter table chat_relationships add column if not exists boost int not null default 0`;
   await sql()`alter table chat_relationships add column if not exists boost_until timestamptz`;
+  await sql()`alter table chat_relationships add column if not exists happy_boost int not null default 0`;
+  await sql()`alter table chat_relationships add column if not exists happy_boost_until timestamptz`;
 })().catch(() => { boostReady = null; }));
 
 export const HEART_COST = 5;
@@ -147,11 +149,12 @@ export async function saveTrust(userId: string, characterId: string, trust: numb
     on conflict (user_id, character_id) do update set trust = excluded.trust, updated_at = now()`;
 }
 
-export type HeartState = { boost: number; until: string | null; wallet: number; cost: number };
+export type HeartState = { boost: number; until: string | null; wallet: number; cost: number; happyBoost: number; happyUntil: string | null };
 export async function heartState(userId: string, characterId: string): Promise<HeartState> {
   const b = await activeBoost(userId, characterId);
   const [u] = await sql()`select wallet from users where id = ${userId}`;
-  return { ...b, wallet: Number(u?.wallet || 0), cost: HEART_COST };
+  const h = await happyBoost(userId, characterId);
+  return { ...b, wallet: Number(u?.wallet || 0), cost: HEART_COST, happyBoost: h.boost, happyUntil: h.until };
 }
 /** 💗 Buy and send hearts: $5 each from spending money, +1 trust each for 24 hours. */
 export async function sendHearts(userId: string, c: Character, count: number): Promise<{ hearts: number; trust: number } & HeartState> {
@@ -174,7 +177,18 @@ export async function sendHearts(userId: string, c: Character, count: number): P
 // 😊 How happy she is with them right now (0–100). It starts content, moves a little after each
 // chat or call, and slips on its own when they go quiet on her — attention is part of it.
 export const HAPPY_START = 60;
+/** 😊 Happiness hearts on top of her real mood: +1 each for 24 hours; every full 20 leave 1 point behind. */
+async function happyBoost(userId: string, characterId: string): Promise<{ boost: number; until: string | null }> {
+  await ensureBoost();
+  await sql()`update chat_relationships set happy = least(100, coalesce(happy, ${HAPPY_START}) + floor(happy_boost / 20)), happy_boost = 0, happy_boost_until = null, updated_at = now()
+    where user_id = ${userId} and character_id = ${characterId} and happy_boost > 0 and happy_boost_until <= now()`;
+  const [r] = await sql()`select happy_boost, happy_boost_until from chat_relationships where user_id = ${userId} and character_id = ${characterId}`;
+  return r && Number(r.happy_boost) > 0 ? { boost: Number(r.happy_boost), until: new Date(r.happy_boost_until).toISOString() } : { boost: 0, until: null };
+}
 export async function happyFor(userId: string, c: Character): Promise<number> {
+  return Math.min(100, (await happyBase(userId, c)) + (await happyBoost(userId, c.id)).boost);
+}
+async function happyBase(userId: string, c: Character): Promise<number> {
   const [r] = await sql()`select happy from chat_relationships where user_id = ${userId} and character_id = ${c.id}`;
   const base = r?.happy ?? HAPPY_START;
   // Left alone: a little lower each day after the first two, down to 25 (never below).
@@ -185,7 +199,8 @@ export async function happyFor(userId: string, c: Character): Promise<number> {
 }
 export async function saveHappy(userId: string, characterId: string, happy: number, previous: number) {
   // Small steps, like trust: a good day lifts her a little, a bad one costs a little more.
-  const h = Math.max(0, Math.min(100, Math.round(Math.max(previous - 12, Math.min(previous + 8, happy)))));
+  const h0 = Math.max(0, Math.min(100, Math.round(Math.max(previous - 12, Math.min(previous + 8, happy)))));
+  const h = Math.max(0, h0 - (await happyBoost(userId, characterId)).boost); // the hearts stay on top; only the real mood is stored
   await sql()`insert into chat_relationships (user_id, character_id, happy) values (${userId}, ${characterId}, ${h})
     on conflict (user_id, character_id) do update set happy = excluded.happy, updated_at = now()`;
 }
@@ -508,4 +523,22 @@ export async function lastEnded(userId: string, characterId: string, tz: string)
 export function sceneNote(s: Scene): string {
   return `🎥 YOU'RE ON A VIDEO CHAT TOGETHER RIGHT NOW: "${s.title}"${s.details ? ` — ${s.details}` : ""}.
 You're NOT in the same place — you're each where you are, on camera, doing this together over video (eating together on video, watching something at the same time, getting ready, showing them around, just talking face to face for hours). Play it out as if it's happening now: present tense, what you're doing and where you are in *italics* (*I prop the phone against the kettle*), your words in plain text. Bring your side to life with small details (your room, the light, the noise outside, what you're holding up to the camera), react to what they do on their end, and let them lead their own side — never decide their actions for them. 2–5 sentences per turn. Things that only work through a screen are yours to use: the picture freezing, bad signal, holding something up, turning the camera round, walking to another room. Nothing physical happens between you — you can't touch them, and if it goes that way, say what you'd do if you were there instead. Stay true to your personality, feelings and trust, and follow your sliders (explicit is allowed when Suggestive is high and the conversation goes there). If they step out of it (brackets, or "OOC"), answer normally, then go back. When they end it, it becomes a real shared memory you can talk about later.`;
+}
+
+/** 😊 Buy and send happiness hearts: $5 each, +1 happiness each for 24 hours. */
+export async function sendHappyHearts(userId: string, c: Character, count: number): Promise<{ hearts: number; happy: number } & HeartState> {
+  const n = Math.max(0, Math.min(100, Math.round(Number(count) || 0)));
+  if (n < 1) throw new Error("Pick how many hearts to send.");
+  const cur = await happyBoost(userId, c.id);
+  const base = await happyBase(userId, c);
+  const room = 100 - base - cur.boost;
+  if (room <= 0) throw new Error("She couldn't be happier right now.");
+  if (n > room) throw new Error(`Only ${room} more ${room === 1 ? "heart" : "hearts"} fit — her happiness tops out at 100.`);
+  const cost = n * HEART_COST;
+  const [ok] = await sql()`update users set wallet = wallet - ${cost} where id = ${userId} and wallet >= ${cost} returning wallet`;
+  if (!ok) throw new Error(`Not enough spending money — ${n} ${n === 1 ? "heart is" : "hearts are"} $${cost}.`);
+  await sql()`insert into chat_relationships (user_id, character_id, happy_boost, happy_boost_until) values (${userId}, ${c.id}, ${n}, now() + interval '24 hours')
+    on conflict (user_id, character_id) do update set happy_boost = chat_relationships.happy_boost + ${n}, happy_boost_until = now() + interval '24 hours', updated_at = now()`;
+  const st = await heartState(userId, c.id);
+  return { hearts: n, happy: base + st.happyBoost, ...st };
 }
