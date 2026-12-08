@@ -52,14 +52,71 @@ export function comfortOf(traits: unknown): number {
   return t.suggestive * 0.35 + t.flirty * 0.25 + (10 - t.coldness) * 0.2 + t.energetic * 0.1 + t.humor * 0.1;
 }
 
-/** Would she sign up? Her comfort against how daring it is, plus what it pays and how much she wants to please you — with a little chance in it. */
-export function wouldApply(traits: unknown, c: { fee: number; boldness: number }, roll = Math.random()): boolean {
+/** True if bio/personality reads like someone already public with adult content (OnlyFans-style). */
+function isAdultContentOpen(bio = ""): boolean {
+  const s = bio.toLowerCase();
+  return /\bonly\s*fans\b|\bof\b.*\b(creator|model|girl)\b|\bnsfw\b|\badult content\b|\bexplicit content\b|\bsex work\b|\bporn\b|\bescort\b|\bsugarbab|\bcontent creator\b.*\b(18\+|adult|nsfw)\b/.test(s)
+    || (/\bnude\b|\bnudes\b|\bexplicit\b/.test(s) && /\b(post|sell|share|content|subscribe)\b/.test(s));
+}
+
+/**
+ * Would she sign up?
+ * Public posts + high boldness make most people hesitate.
+ * Boldest (10) needs ~$1000+ before a majority of open types say yes; $2k sways more to try once.
+ * OnlyFans / sexually public bios skip a lot of that hesitation.
+ */
+export function wouldApply(traits: unknown, c: { fee: number; boldness: number }, roll = Math.random(), bio = ""): boolean {
   const t = cleanTraits(traits);
-  const moneyBoost = c.fee >= 1000 ? 3 : c.fee >= 500 ? 2 : c.fee >= 250 ? 1 : c.fee > 0 ? 0.5 : 0;
-  // Explicit end of the scale needs higher suggestive comfort
-  const explicitGate = c.boldness >= 10 ? (t.suggestive < 5 ? -4 : 0) : c.boldness >= 9 ? (t.suggestive < 4 ? -3 : 0) : c.boldness >= 8 ? (t.suggestive < 3 ? -2 : 0) : 0;
-  const score = comfortOf(traits) - c.boldness + moneyBoost + (t.love >= 7 ? 1 : 0) + (t.submissive >= 7 ? 1 : 0) + explicitGate + (roll * 3 - 1.5);
-  return score >= -1;
+  const of = isAdultContentOpen(bio);
+  const fee = c.fee;
+  const b = c.boldness;
+
+  // Base comfort vs how daring the look is
+  let score = comfortOf(traits) - b;
+
+  // Public posting hesitation — stronger the bolder the look
+  if (b >= 10) score -= of ? 1 : 4.5;
+  else if (b >= 9) score -= of ? 0.5 : 3;
+  else if (b >= 8) score -= of ? 0 : 2;
+  else if (b >= 6) score -= of ? 0 : 0.8;
+
+  // Pay: extreme needs real money. Under $1000 on boldest, almost nobody non-OF accepts.
+  if (b >= 10) {
+    if (fee >= 2000) score += of ? 5 : 4;       // $2k: more will try once
+    else if (fee >= 1000) score += of ? 4 : 2.5; // $1k threshold for majority of open types
+    else if (fee >= 700) score += of ? 2 : 0.3;  // $700: only the very open / OF
+    else if (fee >= 500) score += of ? 1 : -1;
+    else score += of ? 0 : -2.5;                 // cheap + explicit = hard no
+  } else if (b >= 9) {
+    if (fee >= 2000) score += 3.5;
+    else if (fee >= 1000) score += 2.5;
+    else if (fee >= 500) score += 1;
+    else if (fee > 0) score += 0.3;
+  } else {
+    if (fee >= 1000) score += 3;
+    else if (fee >= 500) score += 2;
+    else if (fee >= 250) score += 1;
+    else if (fee > 0) score += 0.5;
+  }
+
+  // Hard gates on boldest for non-OF
+  if (b >= 10 && !of) {
+    if (t.suggestive < 6) score -= 3;
+    if (t.suggestive < 4) return false; // won't even consider full explicit public
+    if (fee < 500) return false;
+  } else if (b >= 9 && !of && t.suggestive < 3) {
+    return false;
+  } else if (b >= 8 && !of && t.suggestive < 2) {
+    return false;
+  }
+
+  // Relationship lean helps a little
+  if (t.love >= 7) score += 0.8;
+  if (t.submissive >= 7) score += 0.6;
+  if (of) score += 1.5; // already public with adult content
+
+  score += roll * 2.4 - 1.2; // less randomness so pay/boldness dominate
+  return score >= 0.5; // slightly harder baseline than before
 }
 
 const plain = (yes: boolean, boldness: number) => yes
@@ -68,9 +125,12 @@ const plain = (yes: boolean, boldness: number) => yes
 
 async function reasonFor(c: Character, yes: boolean, call: CastIn, agency: string, who: string): Promise<string> {
   const explicit = boldNote(call.boldness);
+  const publicNote = call.boldness >= 8
+    ? "This will be posted publicly on Picagram. Most people hesitate about public explicit work unless the pay is high or they already do adult content."
+    : "";
   const raw = await writeText(await brainForCharacter(c.id), `You are ${c.name}. ${c.personality || ""}
 You just saw a casting call from ${agency}, the modeling agency run by ${who || "someone you know"}: "${call.title}" — the look is ${call.attire || "not specified"}, rated ${BOLD_LABELS[call.boldness] || ""}, and it pays ${call.fee ? money(call.fee) : "nothing"}.
-${explicit ? explicit + "\n" : ""}You have decided to ${yes ? "SIGN UP for it" : "PASS on it"}. Write what you would say about it in ONE short line (under 140 characters), in your own voice and the way you really text — ${yes ? "excited, nervous, cheeky, professional or about the money, whatever fits you" : "polite, blunt, embarrassed or joking, whatever fits you"}. If the shoot is explicit and you signed up, it is fine to acknowledge that you know what you are agreeing to. No quotation marks, no stock phrases. Output only the line.`,
+${explicit ? explicit + "\n" : ""}${publicNote ? publicNote + "\n" : ""}You have decided to ${yes ? "SIGN UP for it" : "PASS on it"}. Write what you would say about it in ONE short line (under 140 characters), in your own voice and the way you really text — ${yes ? "excited, nervous, cheeky, professional or about the money, whatever fits you" : "polite, blunt, embarrassed or joking — hesitation about public/explicit is normal"}. If the shoot is explicit and you signed up, it is fine to acknowledge that you know what you are agreeing to. No quotation marks, no stock phrases. Output only the line.`,
     "Write your line.", 80, { ms: 15_000 }).catch(() => "");
   return scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
 }
@@ -98,7 +158,9 @@ export async function createCasting(userId: string, input: CastIn, personName = 
   const chars = (await Promise.all(ids.map(id => getCharacterFor(userId, id).catch(() => null)))).filter((c): c is Character => !!c);
   let signed = 0;
   await Promise.all(chars.map(async c => {
-    const yes = wouldApply(c.traits, call);
+    // explicit_ok / OF-style bios skip a lot of public-explicit hesitation
+    const openText = `${c.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${c.personality || ""} ${c.backstory || ""}`;
+    const yes = wouldApply(c.traits, call, Math.random(), openText);
     const reason = await reasonFor(c, yes, call, agency, personName);
     await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${row.id}, ${userId}, ${c.id}, ${yes ? "yes" : "no"}, ${reason})`;
     if (yes) {
@@ -110,7 +172,7 @@ export async function createCasting(userId: string, input: CastIn, personName = 
   const accts = await sql()`select id, name, bio, personality, traits from pica_accounts where user_id = ${userId} and character_id is null order by random() limit 6`.catch(() => []);
   let aTotal = 0;
   await Promise.all(accts.map(async a => {
-    const yes = wouldApply(a.traits, call);
+    const yes = wouldApply(a.traits, call, Math.random(), `${a.personality || ""} ${a.bio || ""}`);
     const raw = await writeText(await brainFor(userId), `You are ${a.name}, a regular person on a photo-sharing app. ${a.personality || a.bio || ""}
 You just saw a casting call from ${agency}, a modeling agency: "${call.title}" — the look is ${call.attire || "not specified"}, rated ${BOLD_LABELS[call.boldness]}, paying ${call.fee ? money(call.fee) : "nothing"}.
 ${explicit ? explicit + "\n" : ""}You decided to ${yes ? "SIGN UP" : "PASS"}. Write what you'd message the agency in ONE short line (under 140 characters), in your own voice. No quotation marks. Output only the line.`,
