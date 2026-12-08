@@ -6,7 +6,7 @@ import { availableBrains } from "../../lib/models";
 import { BRAIN_OPTIONS } from "../../lib/brainOptions";
 import { retryChoices, befriendChoices } from "../../lib/pickBrain";
 import { MediaError, mediaReady } from "../../lib/media";
-import { createCasting, castingFor, bookApplicant, payApplicant, updateCastingFee, castingList, closeCasting, cancelCasting } from "../../lib/casting";
+import { createCasting, castingFor, bookApplicant, payApplicant, updateCastingFee, castingList, signUpPerson, closeCasting, cancelCasting } from "../../lib/casting";
 import { BizError, postShoot, studioName } from "../../lib/shootBiz";
 import { getCharacterFor } from "../../lib/characters";
 import { askToPost, pictureOf, postedAnyway } from "../../lib/proConsent";
@@ -422,6 +422,12 @@ export async function POST(req: NextRequest) {
         const [u7] = await sql()`select name from users where id = ${me}`;
         if (!UUID.test(String(b.id || ""))) return bad("That casting call wasn't found.");
         try { return NextResponse.json({ ...(await closeCasting(me, String(b.id), String(u7?.name || ""))), wallet: await walletFor(me) }); }
+        catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
+      }
+      case "casting.signup": {
+        const [u8] = await sql()`select name from users where id = ${me}`;
+        if (!UUID.test(String(b.id || "")) || !UUID.test(String(b.castingId || ""))) return bad("Pick a casting call.");
+        try { return NextResponse.json({ ok: await signUpPerson(me, String(b.id), String(b.castingId), String(u8?.name || "")) }); }
         catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       case "casting.book":
