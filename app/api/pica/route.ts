@@ -8,7 +8,7 @@ import { retryChoices, befriendChoices } from "../../lib/pickBrain";
 import { MediaError, mediaReady } from "../../lib/media";
 import { createCasting, castingFor, bookApplicant, payApplicant, updateCastingFee, castingList, signUpPerson, signUpCharacter, closeCasting, cancelCasting } from "../../lib/casting";
 import { BizError, postShoot, studioName } from "../../lib/shootBiz";
-import { getCharacterFor } from "../../lib/characters";
+import { getCharacterFor, listCharacters } from "../../lib/characters";
 import { askToPost, pictureOf, postedAnyway } from "../../lib/proConsent";
 import { walletFor } from "../../lib/giftsDb";
 import { dmPlans, addDmPlan, setDmPlan, PlanError } from "../../lib/picaPlans";
@@ -423,6 +423,11 @@ export async function POST(req: NextRequest) {
         if (!UUID.test(String(b.id || ""))) return bad("That casting call wasn't found.");
         try { return NextResponse.json({ ...(await closeCasting(me, String(b.id), String(u7?.name || ""))), wallet: await walletFor(me) }); }
         catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
+      }
+      case "casting.candidates": {
+        const chars = (await listCharacters(me)).map(c => ({ kind: "character" as const, id: c.id, name: c.name }));
+        const people = (await sql()`select id, name from pica_accounts where user_id = ${me} and character_id is null order by name`).map(r => ({ kind: "person" as const, id: String(r.id), name: String(r.name) }));
+        return NextResponse.json({ people: [...chars, ...people] });
       }
       case "casting.signupChars": {
         const [u9] = await sql()`select name from users where id = ${me}`;

@@ -133,6 +133,21 @@ export function ApplicantsSheet({ postId, onClose, onReach }: { postId: string; 
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
   const [editFee, setEditFee] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [pool, setPool] = useState<{ kind: "character" | "person"; id: string; name: string }[]>([]);
+  const [pick, setPick] = useState(""); // "character:<id>" or "person:<id>"
+  const openAdd = () => { setAdding(true); api<{ people: typeof pool }>("/api/pica", { action: "casting.candidates" }).then(r => setPool(r.people)).catch(() => {}); };
+  const addHer = async () => {
+    if (!g || !pick) return;
+    const [kind, who] = pick.split(":");
+    setBusy("add"); setErr("");
+    try {
+      if (kind === "character") await api("/api/pica", { action: "casting.signupChars", castingId: g.casting.id, characterIds: [who] });
+      else await api("/api/pica", { action: "casting.signup", id: who, castingId: g.casting.id });
+      setPick(""); setAdding(false); await load();
+    } catch (e) { setErr(e instanceof Error ? e.message : "That didn't go through."); }
+    setBusy("");
+  };
   const load = () => api<Got>("/api/pica", { action: "casting.get", id: postId }).then(r => { setG(r); setEditFee(String(r.casting.fee)); }).catch(e => setErr(e instanceof Error ? e.message : "Couldn't load it."));
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const act = async (a: App, action: "casting.book" | "casting.pay") => {
@@ -211,6 +226,18 @@ export function ApplicantsSheet({ postId, onClose, onReach }: { postId: string; 
         {g && g.apps.some(a => a.status === "booked") && (
           <div style={{ fontWeight: 700, fontSize: 13, marginTop: 4 }}>✅ Booked for the shoot ({booked}/{limit})</div>
         )}
+        {g && (adding
+          ? <div style={{ fontSize: 13, fontWeight: 700 }}>➕ Add someone you talked into it
+            <div className="row" style={{ gap: 6, marginTop: 6 }}>
+              <select value={pick} onChange={e => setPick(e.target.value)} aria-label="Who" data-testid="casting-add-pick" style={{ flex: 1, minWidth: 0, borderRadius: 12 }}>
+                <option value="">Pick who…</option>
+                {pool.filter(p => !g.apps.some(a => a.status === "booked" && (a.characterId === p.id || a.accountId === p.id))).map(p => <option key={`${p.kind}:${p.id}`} value={`${p.kind}:${p.id}`}>{p.name}{p.kind === "person" ? " (Pica)" : ""}</option>)}
+              </select>
+              <button className="btn" disabled={!!busy || !pick} onClick={addHer} data-testid="casting-add-go" style={{ padding: "4px 12px", fontSize: 13 }}>{busy === "add" ? "Adding…" : "Sign up & book"}</button>
+              <button className="ghost" onClick={() => setAdding(false)} style={{ padding: "4px 10px" }}>✕</button>
+            </div>
+          </div>
+          : <button className="ghost" onClick={openAdd} data-testid="casting-add" style={{ alignSelf: "flex-start", padding: "6px 12px", fontSize: 13 }}>➕ Add someone I talked into it</button>)}
         {g && g.apps.filter(a => a.status === "booked").map(row)}
         {g && g.apps.some(a => a.decision === "yes" && a.status !== "booked") && (
           <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Signed up — not booked yet</div>
