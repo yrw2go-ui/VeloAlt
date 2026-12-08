@@ -7,6 +7,7 @@ import { api, data, uploadFile, uploadPicaPicture } from "./lib/api";
 import { hideSecrets } from "./lib/secrets";
 import { noJargon } from "./lib/text";
 import { CastingSheet, ApplicantsSheet, CastingList } from "./casting";
+import { showEarned } from "./earned";
 import { MediaView, useSwipeNav, SwipeArrow, type Media } from "./media";
 import { EditSheet } from "./edit";
 import { MentionPicker, putName } from "./mention";
@@ -388,9 +389,9 @@ export function Composer({ onClose, onPosted, initial }: { onClose: () => void; 
     setBusy(true); setErr("");
     try {
       if (pro && pic) {
-        const r = await api<{ posted: boolean; answers: { id: string; name: string; ok: boolean; line: string }[] }>("/api/pica", { action: "pro.post", mediaId: pic.mediaId, caption: hideSecrets(caption).text, studio: studioN, modelIds: proWho, nobody, fee: Number(fee) || 0, ...override });
+        const r = await api<{ posted: boolean; earned?: number; bankBefore?: number; bankAfter?: number; answers: { id: string; name: string; ok: boolean; line: string }[] }>("/api/pica", { action: "pro.post", mediaId: pic.mediaId, caption: hideSecrets(caption).text, studio: studioN, modelIds: proWho, nobody, fee: Number(fee) || 0, ...override });
         setAnswers(r.answers);
-        if (r.posted) { onPosted(); return; }
+        if (r.posted) { showEarned({ earned: r.earned || 0, before: r.bankBefore || 0, after: r.bankAfter || 0 }); onPosted(); return; }
         setBusy(false); return; // somebody said no: nothing went up, and you see what they said
       }
       const body = { action: "post", caption: hideSecrets(caption).text, photo: pic ? "" : hideSecrets(photo).text, mediaId: pic?.mediaId || "", ...(place && !pic ? { placePhotoId: place } : {}), useMyPhotos: mine, drafted, withId: who };
