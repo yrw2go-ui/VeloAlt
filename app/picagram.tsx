@@ -6,7 +6,7 @@ import { useBack } from "./lib/back";
 import { api, data, uploadFile, uploadPicaPicture } from "./lib/api";
 import { hideSecrets } from "./lib/secrets";
 import { noJargon } from "./lib/text";
-import { CastingSheet, ApplicantsSheet } from "./casting";
+import { CastingSheet, ApplicantsSheet, CastingList } from "./casting";
 import { MediaView, useSwipeNav, SwipeArrow, type Media } from "./media";
 import { EditSheet } from "./edit";
 import { MentionPicker, putName } from "./mention";
@@ -53,6 +53,7 @@ export default function Picagram({ name, userId, onChat, openProfile, onProfileO
   const [err, setErr] = useState("");
   const [composing, setComposing] = useState(false);
   const [casting, setCasting] = useState(false); // 📣 a casting call from your agency
+  const [castList, setCastList] = useState(false); // 📋 all your casting calls
   // 📍 Back where you were: a refresh (or an update) keeps the screen you had open.
   const [place] = useState(() => (typeof window === "undefined" || !userId ? {} : readPlace(userId).pica || {}));
   const [profile, setProfile] = useState<string | null>(openProfile || place.profile || null);
@@ -187,6 +188,11 @@ export default function Picagram({ name, userId, onChat, openProfile, onProfileO
         onNewFaces={(names, error) => { setFollowingOpen(false); setNote(error ? `✨ ${names.join(", ")} just posted. ${error}` : `✨ ${names.join(", ")} just posted — have a look.`); load(true); }} />}
       {savedOpen && <Saved onClose={() => setSavedOpen(false)} />}
       {composing && <Composer onClose={() => setComposing(false)} onPosted={() => { setComposing(false); load(true); }} />}
+      <div data-testid="pica-bottom-bar" style={{ position: "sticky", bottom: 0, zIndex: 5, display: "flex", background: "var(--bg)", borderTop: "1px solid var(--border)" }}>
+        <button className="ghost" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} style={{ flex: 1, borderRadius: 0, padding: "10px 0" }}>📷 Feed</button>
+        <button className="ghost" onClick={() => setCastList(true)} data-testid="pica-casting-tab" style={{ flex: 1, borderRadius: 0, padding: "10px 0" }}>📣 Casting calls</button>
+      </div>
+      {castList && <CastingList onClose={() => setCastList(false)} onReach={a => { setCastList(false); if (a.characterId) onChat?.(a.characterId); else if (a.accountId) setThread(a.accountId); }} />}
       {casting && <CastingSheet onClose={() => setCasting(false)} onPosted={() => { setCasting(false); load(true); }} />}
       {mine && <MyProfile name={name} onClose={() => setMine(false)} />}
       {making && <MakeHer onClose={() => setMaking(false)} onMade={id => { setMaking(false); load(true); setProfile(id); }} />}

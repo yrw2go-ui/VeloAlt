@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./lib/api";
 import { useBack } from "./lib/back";
+import { confirmAsk } from "./lib/dialog";
 
 const LOOKS = ["Swimwear", "Athletic / fitness", "Evening gown / formal", "Casual / streetwear", "Editorial / high fashion", "Business / corporate", "Other"];
 // Keep in sync with BOLD_LABELS in app/lib/casting.ts — top end is explicit.
@@ -220,6 +221,55 @@ export function ApplicantsSheet({ postId, onClose, onReach }: { postId: string; 
         {g && !g.apps.length && <div className="muted">Nobody has responded yet.</div>}
         {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
       </div>
+    </div>
+  );
+}
+
+type Row = { id: string; postId: string | null; title: string; attire: string; fee: number; when: string; signed: number; booked: number; unpaid: number; closed: boolean };
+
+/** 📋 All your casting calls in one place, with a way to close each one. */
+export function CastingList({ onClose, onReach }: { onClose: () => void; onReach?: (a: { characterId: string | null; accountId: string | null }) => void }) {
+  useBack(true, onClose);
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [wallet, setWallet] = useState(0);
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const load = () => api<{ castings: Row[]; wallet: number }>("/api/pica", { action: "casting.list" }).then(r => { setRows(r.castings); setWallet(r.wallet); }).catch(e => setErr(e instanceof Error ? e.message : "Couldn't load them."));
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const close = async (r: Row) => {
+    const owe = r.unpaid > 0 && r.fee > 0 ? ` It pays everyone booked who hasn't been paid (${r.unpaid} × ${money(r.fee)}).` : "";
+    if (!(await confirmAsk(`Close "${r.title}"? It's treated as done, even if the shoot didn't happen.${owe} Are you sure?`, { yes: "Close it" }))) return;
+    setBusy(r.id); setErr(""); setMsg("");
+    try { const x = await api<{ paid: number; people: number }>("/api/pica", { action: "casting.close", id: r.id }); setMsg(`✅ Closed "${r.title}"${x.paid ? ` — paid ${money(x.paid)}` : ""}.`); await load(); }
+    catch (e) { setErr(e instanceof Error ? e.message : "That didn't go through."); }
+    setBusy("");
+  };
+  return (
+    <div role="dialog" aria-modal="true" data-testid="casting-list" style={overlay} onClick={onClose}>
+      <div className="card" onClick={e => e.stopPropagation()} style={card}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <div style={{ fontWeight: 800, fontSize: 17 }}>📣 Casting calls <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>· you have {money(wallet)}</span></div>
+          <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
+        </div>
+        {!rows && !err && <div className="muted">Loading…</div>}
+        {rows && !rows.length && <div className="muted">No casting calls yet. Post one with the 📣 button.</div>}
+        {(rows || []).map(r => (
+          <div key={r.id} data-testid="casting-row" style={{ borderTop: "1px solid var(--border)", paddingTop: 8, opacity: r.closed ? 0.55 : 1 }}>
+            <div style={{ fontWeight: 700 }}>{r.title} {r.closed && <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>· closed</span>}</div>
+            <div className="muted" style={{ fontSize: 12 }}>{[r.when, r.attire, r.fee ? `${money(r.fee)} per model` : "unpaid"].filter(Boolean).join(" · ")}</div>
+            <div className="muted" style={{ fontSize: 12 }}>{r.signed} signed up · {r.booked} booked{r.unpaid ? ` · ${r.unpaid} unpaid` : ""}</div>
+            <div className="row" style={{ gap: 6, marginTop: 6 }}>
+              {r.postId && <button className="ghost" onClick={() => setOpen(r.postId)} style={{ padding: "4px 10px", fontSize: 13 }} data-testid="casting-row-open">See who signed up</button>}
+              {!r.closed && <button className="btn" disabled={!!busy} onClick={() => void close(r)} data-testid="casting-row-close" style={{ padding: "4px 12px", fontSize: 13 }}>{busy === r.id ? "…" : "✅ Close"}</button>}
+            </div>
+          </div>
+        ))}
+        {msg && <div style={{ fontSize: 13 }}>{msg}</div>}
+        {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
+      </div>
+      {open && <ApplicantsSheet postId={open} onReach={onReach} onClose={() => { setOpen(null); void load(); }} />}
     </div>
   );
 }
