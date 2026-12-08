@@ -8,7 +8,7 @@ type State = { studio: string; wallet: number; models: { id: string; name: strin
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 const FEES = [100, 250, 500, 1000];
 
-export function ShootBizSheet({ scope, onClose }: { scope: { characterId?: string; groupId?: string }; onClose: () => void }) {
+export function ShootBizSheet({ scope, onClose, onLeave }: { scope: { characterId?: string; groupId?: string }; onClose: () => void; onLeave?: () => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [st, setSt] = useState<State | null>(null);
   const [studio, setStudio] = useState("");
@@ -43,6 +43,9 @@ export function ShootBizSheet({ scope, onClose }: { scope: { characterId?: strin
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div className="row" style={{ gap: 8, fontWeight: 800, fontSize: 17 }}>{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/a-plus-modeling.png" alt="A+ Modeling" width={32} height={32} style={{ borderRadius: "50%" }} /> Studio business</div>
           <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
+        </div>
+        <div className="muted" style={{ fontSize: 12, lineHeight: 1.5 }} data-testid="biz-help">
+          <b>How a shoot works:</b> take as many shots as you like. Here you can <b>post</b> a shot to Pica under your studio and <b>pay</b> the models (it comes out of your spending money). When you&apos;re finished, tap <b>Finish &amp; leave the studio</b> — that ends the shoot. Pay before you leave: once it&apos;s over, you can still post any picture from the gallery, but paying happens here.
         </div>
         {!st && !err && <div className="muted">Loading…</div>}
         {st && (
@@ -80,6 +83,7 @@ export function ShootBizSheet({ scope, onClose }: { scope: { characterId?: strin
             {msg && <div style={{ fontSize: 13 }}>{msg}</div>}
             <div className="row" style={{ gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
               <button className="ghost" onClick={() => run("studio.biz.pay")} disabled={busy || !who.length || feeN <= 0} data-testid="biz-pay">💵 Pay only</button>
+              {onLeave && <button className="ghost" onClick={onLeave} disabled={busy} data-testid="biz-leave">✅ Finish &amp; leave the studio</button>}
               <button className="btn" onClick={() => run("studio.biz.post")} disabled={busy || !shot || studio.trim().length < 2} data-testid="biz-post">{busy ? "…" : feeN > 0 ? "📸 Post & pay" : "📸 Post to Pica"}</button>
             </div>
           </>

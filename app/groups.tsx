@@ -69,6 +69,10 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const unsaved = useRef(0);
+  const [wrapUp, setWrapUp] = useState(false); // 🎬 the end of a shoot: post, pay, then leave
+  const [shotsN, setShotsN] = useState(0);
+  const inStudio = group.in_person_place != null && /\bstudio\b/i.test(group.in_person_place || "");
+  useEffect(() => { if (inStudio) api<{ shots: number }>("/api/groups", { action: "studio.state", id: group.id }).then(r => setShotsN(r.shots)).catch(() => {}); }, [inStudio, group.id, photoSheet, wrapUp]); // eslint-disable-line react-hooks/exhaustive-deps
   // 📅 Plans for the whole group.
   const [planOpen, setPlanOpen] = useState(false);
   const [plans, setPlans] = useState<DmPlan[]>([]);
@@ -288,11 +292,13 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
           <button className="ghost" onClick={endScene} data-testid="group-scene-end" style={{ padding: "2px 10px", fontSize: 12 }}>End</button>
         </div>
       )}
+      {wrapUp && <ShootBizSheet scope={{ groupId: group.id }} onClose={() => setWrapUp(false)} onLeave={() => { setWrapUp(false); endTogether(); }} />}
       {!group.scene_title && group.in_person_place != null && (
         <div data-testid="group-inperson-banner" className="row" style={{ padding: "6px 12px", gap: 8, background: "linear-gradient(90deg, rgba(16,185,129,.16), rgba(124,140,255,.12))", borderBottom: "1px solid var(--border)", fontSize: 13 }}>
           <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>🧍 <b>Together in person</b>{group.in_person_place ? <span className="muted"> · {group.in_person_place}</span> : null}</span>
           <button type="button" className="ghost" onClick={() => setPeek(true)} aria-label="ICU" data-testid="group-icu-open" style={{ padding: "2px 10px", fontSize: 14 }}>👁️</button>
-          <button className="ghost" onClick={endTogether} data-testid="group-inperson-end" style={{ padding: "2px 10px", fontSize: 12 }}>Leave</button>
+          {inStudio && shotsN > 0 && <button className="ghost" onClick={() => setWrapUp(true)} data-testid="group-studio-wrap" style={{ padding: "2px 10px", fontSize: 12 }}>📸 Pay / post</button>}
+          <button className="ghost" onClick={() => (inStudio && shotsN > 0 ? setWrapUp(true) : endTogether())} data-testid="group-inperson-end" style={{ padding: "2px 10px", fontSize: 12 }}>{inStudio && shotsN > 0 ? "Finish shoot" : "Leave"}</button>
         </div>
       )}
       <div ref={log} data-testid="group-log" style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
