@@ -1352,7 +1352,7 @@ function PicMenu({ busy, onMine, onGallery, onUpload }: { busy: string; onMine: 
         aria-label="Send a picture" data-testid="dm-plus" style={{ padding: "8px 12px", fontSize: 18, lineHeight: 1, flexShrink: 0 }}>{busy || (open ? "✕" : "📷")}</button>
       {open && (
         <>
-          <div role="menu" data-testid="dm-pic-menu" style={{ position: "absolute", bottom: "calc(100% + 8px)", left: 0, zIndex: 2601, minWidth: 210, background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden", boxShadow: "0 10px 30px rgba(0,0,0,.45)" }}>
+          <div role="menu" data-testid="dm-pic-menu" style={{ position: "absolute", bottom: "calc(100% + 8px)", left: 0, zIndex: 2601, minWidth: 210, background: "var(--surface2)", border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden", boxShadow: "0 10px 30px rgba(0,0,0,.45)" }}>
             <button type="button" role="menuitem" onClick={() => pick(onMine)} data-testid="dm-my-photo" style={item}>📸 A photo of you</button>
             <button type="button" role="menuitem" onClick={() => pick(onGallery)} data-testid="dm-pick-open" style={{ ...item, borderTop: "1px solid var(--border)" }}>🖼️ From your gallery</button>
             <button type="button" role="menuitem" onClick={() => pick(onUpload)} disabled={!!busy} data-testid="dm-upload-open" style={{ ...item, borderTop: "1px solid var(--border)" }}>📎 Upload a picture</button>
