@@ -29,11 +29,15 @@ function Events({ refresh, onChat, onGroup }: { refresh: number; onChat?: (id: s
   useEffect(() => { data<{ events: Ev[] }>("events.list", { today }).then(r => setEvs(r.events || [])).catch(() => setEvs([])); }, [refresh, tick, today]);
   useEffect(() => { api<{ characters: { id: string; name: string }[] }>("/api/characters", { action: "list" }).then(r => setChars((r.characters || []).map(c => ({ id: c.id, name: c.name })))).catch(() => {}); }, []);
   // ▶ The shoot begins: everyone booked is brought together at the studio as a group.
+  const [starting, setStarting] = useState("");
   const startShoot = async (e: Ev) => {
+    if (starting) return;
+    setStarting(e.id);
     try {
       const r = await data<{ groupId?: string; characterId?: string }>("events.start", { id: e.id });
       if (r.groupId) onGroup?.(r.groupId); else if (r.characterId) onChat?.(r.characterId);
     } catch (x) { void confirmAsk(x instanceof Error ? x.message : "Couldn't start it.", { yes: "OK" }); }
+    setStarting("");
   };
   const blank: EvForm = { id: "", source: "event", title: "", day: today, time: "", details: "", ids: [], orig: "" };
   const edit = (e: Ev) => { const f = { id: e.id, source: e.source, title: e.title, day: e.day, time: e.time, details: e.details, ids: e.who.map(w => w.id) }; setErr(""); setForm({ ...f, orig: formKey(f) }); };
@@ -99,7 +103,7 @@ function Events({ refresh, onChat, onGroup }: { refresh: number; onChat?: (id: s
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 600 }}>{e.title}</div>
             {e.details && <div className="muted" style={{ fontSize: 12 }}>{e.details}</div>}
-            {e.shoot && e.day <= today && <button className="btn" onClick={() => void startShoot(e)} data-testid="event-start" style={{ padding: "6px 16px", fontSize: 14, marginTop: 6 }}>▶ Start</button>}
+            {e.shoot && e.day <= today && <button className="btn" onClick={() => void startShoot(e)} disabled={!!starting} data-testid="event-start" style={{ padding: "6px 16px", fontSize: 14, marginTop: 6 }}>{starting === e.id ? "Starting…" : "▶ Start"}</button>}
             {!!e.who.length && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
                 {e.who.map(w => (
