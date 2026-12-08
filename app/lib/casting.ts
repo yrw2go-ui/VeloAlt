@@ -100,7 +100,7 @@ export function wantedGender(c: { title?: string; attire?: string; details?: str
 export function genderOk(wanted: "any" | "female" | "male", gender?: string | null): boolean {
   if (wanted === "any") return true;
   const g = String(gender || "").toLowerCase();
-  if (!g) return wanted === "any"; // unknown → only open calls
+  if (!g) return false; // unknown gender → not eligible for women-only / men-only
   return g === wanted;
 }
 
