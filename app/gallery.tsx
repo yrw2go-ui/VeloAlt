@@ -8,6 +8,7 @@ import { confirmAsk } from "./lib/dialog";
 import { Viewer, VideoTile, setKeptEverywhere } from "./media";
 import { RedoSheet } from "./redo";
 import { Composer } from "./picagram";
+import { CastingSheet } from "./casting";
 
 type Item = { id: string; kind: "image" | "video"; kept: boolean; created_at: string; url: string; thumb: string | null };
 
@@ -28,6 +29,7 @@ export default function Gallery({ characterId, name, mine = false, all = false, 
   const [more, setMore] = useState(false);
   const [open, setOpen] = useState<Item | null>(null);
   const [postPic, setPostPic] = useState<{ mediaId: string; url: string } | null>(null); // 📸 post this one on Picagram
+  const [castPic, setCastPic] = useState<{ mediaId: string; url: string } | null>(null); // 📣 a casting call with this as the example look
   const [onlyKept, setOnlyKept] = useState(false);
   // ↻ Redo: the picture being replaced, and a note while the new one is on its way.
   const [redo, setRedo] = useState<string | null>(null);
@@ -94,11 +96,13 @@ export default function Gallery({ characterId, name, mine = false, all = false, 
           {...step(items, open, setOpen)}>
           <button className="btn" onClick={() => keep(open)} data-testid="gallery-keep" style={{ padding: "10px 16px" }}>{open.kept ? "⭐ Kept" : "☆ Keep"}</button>
           {open.kind === "image" && <button className="ghost" onClick={() => { setPostPic({ mediaId: open.id, url: open.thumb || open.url }); setOpen(null); }} data-testid="gallery-post-pica" style={{ padding: "10px 16px", background: "rgba(0,0,0,.4)" }}>📸 Post on Picagram</button>}
+          {open.kind === "image" && <button className="ghost" onClick={() => { setCastPic({ mediaId: open.id, url: open.thumb || open.url }); setOpen(null); }} data-testid="gallery-casting" style={{ padding: "10px 16px", background: "rgba(0,0,0,.4)" }}>📣 Casting call</button>}
           {open.kind === "image" && <button className="ghost" onClick={() => { setRedo(open.id); setOpen(null); }} data-testid="gallery-redo" style={{ padding: "10px 16px", background: "rgba(0,0,0,.4)" }}>↻ Redo</button>}
           <button className="ghost" onClick={() => remove(open)} data-testid="gallery-delete" style={{ padding: "10px 16px", color: "var(--bad)", background: "rgba(0,0,0,.4)" }}>Delete</button>
         </Viewer>
       )}
       {postPic && <Composer initial={postPic} onClose={() => setPostPic(null)} onPosted={() => setPostPic(null)} />}
+      {castPic && <CastingSheet pic={castPic} onClose={() => setCastPic(null)} onPosted={() => setCastPic(null)} />}
       {redo && <RedoSheet mediaId={redo} who={name} where="/api/data" onClose={() => setRedo(null)}
         onGoing={() => { setRedo(null); setRedoing("↻ Making the new one — about a minute. It takes the old one's place when it lands, and the old one goes."); setTimeout(() => { setRedoing(""); load(null); }, 60_000); }} />}
       {redoing && <div data-testid="gallery-redoing" className="muted" style={{ position: "absolute", bottom: 12, left: 12, right: 12, padding: "8px 12px", borderRadius: 12, background: "rgba(236,72,153,.18)", border: "1px solid rgba(236,72,153,.45)", fontSize: 12, textAlign: "center" }}>{redoing}</div>}

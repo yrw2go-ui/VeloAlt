@@ -372,7 +372,17 @@ export async function POST(req: NextRequest) {
         if (!allow(`casting:${me}`, [{ ms: 3_600_000, max: 6 }, { ms: 86_400_000, max: 20 }])) return bad("That's a lot of casting calls — try again later.", 429);
         const [u5] = await sql()`select name from users where id = ${me}`;
         try {
-          return NextResponse.json(await createCasting(me, { title: String(b.title || ""), attire: String(b.attire || ""), details: String(b.details || ""), fee: Number(b.fee), boldness: Number(b.boldness) }, String(u5?.name || "")));
+          // 🖼️ A picture from the gallery as the example look: the one in it is asked first, like any post (shoot shots skip it).
+          const mid = UUID.test(String(b.mediaId || "")) ? String(b.mediaId) : "";
+          const pic = mid ? await pictureOf(me, mid) : null;
+          const idsOf = (v: unknown) => (Array.isArray(v) ? v.map(String) : [] as string[]);
+          const over = idsOf(b.overrideIds);
+          if (pic && !pic.shoot && pic.characterId && !over.includes(pic.characterId)) {
+            const answers = await askToPost(me, [pic.characterId], { mediaId: mid, description: pic.description, studio: "", fee: 0, personName: String(u5?.name || ""), peek: pic.peek, pica: true });
+            if (answers.some(v => !v.ok)) return NextResponse.json({ posted: false, answers });
+          }
+          if (pic?.characterId && over.includes(pic.characterId)) await postedAnyway(me, pic.characterId, { description: pic.description, studio: "", personName: String(u5?.name || ""), peek: pic.peek, pica: true, theirLine: String((b.theirLines as Record<string, unknown> | undefined)?.[pic.characterId] || "").slice(0, 200) });
+          return NextResponse.json(await createCasting(me, { title: String(b.title || ""), attire: String(b.attire || ""), details: String(b.details || ""), fee: Number(b.fee), boldness: Number(b.boldness) }, String(u5?.name || ""), pic ? mid : ""));
         } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       case "casting.get": {
