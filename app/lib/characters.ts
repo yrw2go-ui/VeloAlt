@@ -107,16 +107,69 @@ export async function feelingsFor(userId: string, characterId: string): Promise<
 }
 
 // 🤝 Trust (0–100) this character has in this person; starts from their nature, moves a little after each chat/call.
-export async function trustFor(userId: string, c: Character): Promise<number | null> {
-  if (!trustOn(c.traits)) return null;
+let boostReady: Promise<unknown> | null = null;
+const ensureBoost = () => (boostReady ??= (async () => {
+  await sql()`alter table chat_relationships add column if not exists boost int not null default 0`;
+  await sql()`alter table chat_relationships add column if not exists boost_until timestamptz`;
+})().catch(() => { boostReady = null; }));
+
+export const HEART_COST = 5;
+
+/** When a boost has run out, 1 point per 20 hearts stays and the rest fades. */
+async function settleBoost(userId: string, characterId: string) {
+  await ensureBoost();
+  await sql()`update chat_relationships set trust = least(100, coalesce(trust, 0) + floor(boost / 20)), boost = 0, boost_until = null, updated_at = now()
+    where user_id = ${userId} and character_id = ${characterId} and boost > 0 and boost_until <= now() and trust is not null`;
+  await sql()`update chat_relationships set boost = 0, boost_until = null where user_id = ${userId} and character_id = ${characterId} and boost > 0 and boost_until <= now()`;
+}
+async function activeBoost(userId: string, characterId: string): Promise<{ boost: number; until: string | null }> {
+  await settleBoost(userId, characterId);
+  const [r] = await sql()`select boost, boost_until from chat_relationships where user_id = ${userId} and character_id = ${characterId}`;
+  return r && Number(r.boost) > 0 ? { boost: Number(r.boost), until: new Date(r.boost_until).toISOString() } : { boost: 0, until: null };
+}
+async function baseTrust(userId: string, c: Character): Promise<number> {
   const [r] = await sql()`select trust from chat_relationships where user_id = ${userId} and character_id = ${c.id}`;
   return r?.trust ?? startingTrust(c.traits);
+}
+
+// 🤝 Trust (0–100) this character has in this person (hearts included); starts from their nature, moves a little after each chat/call.
+export async function trustFor(userId: string, c: Character): Promise<number | null> {
+  if (!trustOn(c.traits)) return null;
+  const b = await activeBoost(userId, c.id);
+  return Math.min(100, (await baseTrust(userId, c)) + b.boost);
 }
 export async function saveTrust(userId: string, characterId: string, trust: number, previous: number) {
   // Only small steps at a time, so trust is earned (or lost) gradually.
   const t = Math.max(0, Math.min(100, Math.round(Math.max(previous - 12, Math.min(previous + 8, trust)))));
-  await sql()`insert into chat_relationships (user_id, character_id, trust) values (${userId}, ${characterId}, ${t})
+  const { boost } = await activeBoost(userId, characterId);
+  const base = Math.max(0, t - boost); // the hearts stay on top; only the real trust is stored
+  await sql()`insert into chat_relationships (user_id, character_id, trust) values (${userId}, ${characterId}, ${base})
     on conflict (user_id, character_id) do update set trust = excluded.trust, updated_at = now()`;
+}
+
+export type HeartState = { boost: number; until: string | null; wallet: number; cost: number };
+export async function heartState(userId: string, characterId: string): Promise<HeartState> {
+  const b = await activeBoost(userId, characterId);
+  const [u] = await sql()`select wallet from users where id = ${userId}`;
+  return { ...b, wallet: Number(u?.wallet || 0), cost: HEART_COST };
+}
+/** 💗 Buy and send hearts: $5 each from spending money, +1 trust each for 24 hours. */
+export async function sendHearts(userId: string, c: Character, count: number): Promise<{ hearts: number; trust: number } & HeartState> {
+  if (!trustOn(c.traits)) throw new Error("Trust is turned off for her.");
+  const n = Math.max(0, Math.min(100, Math.round(Number(count) || 0)));
+  if (n < 1) throw new Error("Pick how many hearts to send.");
+  const cur = await activeBoost(userId, c.id);
+  const base = await baseTrust(userId, c);
+  const room = 100 - base - cur.boost;
+  if (room <= 0) throw new Error("Her trust is already full.");
+  if (n > room) throw new Error(`Only ${room} more ${room === 1 ? "heart" : "hearts"} fit — her trust tops out at 100.`);
+  const cost = n * HEART_COST;
+  const [ok] = await sql()`update users set wallet = wallet - ${cost} where id = ${userId} and wallet >= ${cost} returning wallet`;
+  if (!ok) throw new Error(`Not enough spending money — ${n} ${n === 1 ? "heart is" : "hearts are"} $${cost}.`);
+  await sql()`insert into chat_relationships (user_id, character_id, trust, boost, boost_until) values (${userId}, ${c.id}, ${base}, ${n}, now() + interval '24 hours')
+    on conflict (user_id, character_id) do update set trust = ${base}, boost = chat_relationships.boost + ${n}, boost_until = now() + interval '24 hours', updated_at = now()`;
+  const st = await heartState(userId, c.id);
+  return { hearts: n, trust: base + st.boost, ...st };
 }
 // 😊 How happy she is with them right now (0–100). It starts content, moves a little after each
 // chat or call, and slips on its own when they go quiet on her — attention is part of it.

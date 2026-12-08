@@ -21,6 +21,7 @@ import { StarButton, tapStar } from "./star";
 import { MyPhotoSheet } from "./myphoto";
 import { PlacePhotoPick } from "./placepick";
 import { ShootBizSheet } from "./shootbiz";
+import { HeartsSheet } from "./hearts";
 import { isHot } from "./lib/reactions";
 import { dropThoughts, noJargon, dropSentNote } from "./lib/text";
 import { claimsMedia } from "./lib/mediaWords";
@@ -573,6 +574,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   // 📸 A photo of YOU to send her, the same as a DM has: written for you from a line, or written
   // by you from scratch. Whatever the box ends up saying goes to the picture service as written.
   const [mySheet, setMySheet] = useState(false);
+  const [heartsSheet, setHeartsSheet] = useState(false); // 💗 buy & send hearts (trust boost)
   const sendMyPhoto = async (description: string, placePhotoId = "") => {
     const r = await data<{ media: Media }>("me.photo.make", { ...thread, description, ...(placePhotoId ? { placePhotoId } : {}) });
     const saved = await data<{ ids?: string[] }>("messages.add", { ...thread, messages: [{ role: "user", content: "", mediaId: r.media.id }] }).catch(() => ({ ids: [] as string[] }));
@@ -822,6 +824,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
           </form>
         </div>
       )}
+      {heartsSheet && cid && <HeartsSheet characterId={cid} name={who} onClose={() => setHeartsSheet(false)} onTrust={setTrust} />}
       {mySheet && <MyPhotoSheet withPlace title={`Send ${who} a photo of you`}
         draft={a => data<{ description: string }>("me.photo.draft", { ...thread, about: a }).then(r => r.description)}
         onMake={sendMyPhoto} onClose={() => setMySheet(false)} />}
@@ -943,6 +946,8 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
                 <button type="button" role="menuitem" data-testid="chat-from-gallery" onClick={() => { setMoreOpen(false); setPickGallery(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>🖼️</span> From my gallery</button>
                 {/* 📸 One of you, made to order — the same thing a DM can do. */}
                 <button type="button" role="menuitem" data-testid="chat-my-photo" onClick={() => { setMoreOpen(false); setMySheet(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📸</span> A photo of you</button>
+                {/* 💗 Hearts: $5 each, +1 trust for 24h. Greyed out when trust is off for her. */}
+                {cid && <button type="button" role="menuitem" data-testid="chat-hearts" disabled={trust === null} title={trust === null ? "Trust is turned off for her" : undefined} onClick={() => { setMoreOpen(false); setHeartsSheet(true); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: trust === null ? "default" : "pointer", opacity: trust === null ? 0.4 : 1 }}><span style={{ fontSize: 19 }}>💗</span> Send hearts</button>}
                 <button type="button" role="menuitem" data-testid="chat-attach" disabled={uploading} onClick={() => { setMoreOpen(false); picker.current?.click(); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>📎</span> Photo or file</button>
                 {mic.supported && <button type="button" role="menuitem" data-testid="chat-mic" aria-pressed={mic.listening} onClick={() => { setMoreOpen(false); if (mic.listening) mic.stop(); else mic.start(text); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "none", borderRadius: 10, background: "transparent", color: mic.listening ? "var(--bad)" : "var(--text)", fontSize: 15, cursor: "pointer" }}><span style={{ fontSize: 19 }}>{mic.listening ? "⏹" : "🎙️"}</span> {mic.listening ? "Stop listening" : "Talk instead of typing"}</button>}
               </div>

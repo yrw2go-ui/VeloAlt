@@ -40,7 +40,7 @@ import { placesWithPhotos, dropPlacePhoto, setPlaceNote, spotFor, addCustomPlace
 import { roomForMore } from "../../lib/together";
 import { planLabel, isUrgent, tagged } from "../../lib/planTag";
 import { maybeInvite } from "../../lib/meetups";
-import { getCharacterFor, trustFor, happyFor, loveFor, activeScene, saveFeelings, referenceUrls, pictureOf } from "../../lib/characters";
+import { getCharacterFor, trustFor, heartState, sendHearts, happyFor, loveFor, activeScene, saveFeelings, referenceUrls, pictureOf } from "../../lib/characters";
 import { US_STATES } from "../../lib/states";
 import { mediaMood, allowsSuggestive } from "../../lib/traits";
 import { myRefs, myPhotoDraft, myPhotoMake } from "../../lib/picagram";
@@ -940,6 +940,18 @@ export async function POST(req: NextRequest) {
         const [who] = await db`select adult_confirmed_at from users where id = ${me}`;
         const romance = !!ch.romantic && !!who?.adult_confirmed_at;
         return NextResponse.json({ trust: await trustFor(me, ch), happy: await happyFor(me, ch), love: await loveFor(me, ch, romance) });
+      }
+      // 💗 Hearts: $5 each, +1 trust each for 24 hours (every 20 leave 1 point behind).
+      case "hearts.state": {
+        const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
+        if (!ch) return bad("That character wasn't found.");
+        const tr = await trustFor(me, ch);
+        return NextResponse.json({ on: tr !== null, trust: tr, ...(await heartState(me, ch.id)) });
+      }
+      case "hearts.send": {
+        const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
+        if (!ch) return bad("That character wasn't found.");
+        try { return NextResponse.json(await sendHearts(me, ch, Number(b.count))); } catch (e) { return bad(e instanceof Error ? e.message : "Couldn't send those."); }
       }
       case "media.cancel": {
         const m = needId() ? await cancelMedia(me, id) : null;
