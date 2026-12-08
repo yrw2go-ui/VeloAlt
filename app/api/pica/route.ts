@@ -6,7 +6,7 @@ import { availableBrains } from "../../lib/models";
 import { BRAIN_OPTIONS } from "../../lib/brainOptions";
 import { retryChoices, befriendChoices } from "../../lib/pickBrain";
 import { MediaError, mediaReady } from "../../lib/media";
-import { createCasting, castingFor, bookApplicant, payApplicant } from "../../lib/casting";
+import { createCasting, castingFor, bookApplicant, payApplicant, updateCastingFee } from "../../lib/casting";
 import { BizError, postShoot, studioName } from "../../lib/shootBiz";
 import { getCharacterFor } from "../../lib/characters";
 import { askToPost, pictureOf, postedAnyway } from "../../lib/proConsent";
@@ -382,12 +382,19 @@ export async function POST(req: NextRequest) {
             if (answers.some(v => !v.ok)) return NextResponse.json({ posted: false, answers });
           }
           if (pic?.characterId && over.includes(pic.characterId)) await postedAnyway(me, pic.characterId, { description: pic.description, studio: "", personName: String(u5?.name || ""), peek: pic.peek, pica: true, theirLine: String((b.theirLines as Record<string, unknown> | undefined)?.[pic.characterId] || "").slice(0, 200) });
-          return NextResponse.json(await createCasting(me, { title: String(b.title || ""), attire: String(b.attire || ""), details: String(b.details || ""), fee: Number(b.fee), boldness: Number(b.boldness) }, String(u5?.name || ""), pic ? mid : ""));
+          return NextResponse.json(await createCasting(me, { title: String(b.title || ""), attire: String(b.attire || ""), details: String(b.details || ""), fee: Number(b.fee), boldness: Number(b.boldness), slots: Number(b.slots) || 0 }, String(u5?.name || ""), pic ? mid : ""));
         } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       case "casting.get": {
         const r = UUID.test(id) ? await castingFor(me, id) : null;
         return r ? NextResponse.json({ ...r, wallet: await walletFor(me) }) : bad("That casting call wasn't found.");
+      }
+      case "casting.updateFee": {
+        if (!allow(`casting:${me}`, [{ ms: 3_600_000, max: 12 }, { ms: 86_400_000, max: 40 }])) return bad("That's a lot of casting updates — try again later.", 429);
+        const [uFee] = await sql()`select name from users where id = ${me}`;
+        try {
+          return NextResponse.json(await updateCastingFee(me, String(b.castingId || ""), Number(b.fee), String(uFee?.name || "")));
+        } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       case "casting.book":
       case "casting.pay": {
