@@ -23,6 +23,7 @@ const ensure = () => (ready ??= (async () => {
   await sql()`alter table pica_castings add column if not exists day date`;
   await sql()`alter table pica_castings add column if not exists at_time text not null default ''`;
   await sql()`alter table pica_castings add column if not exists event_id uuid`;
+  await sql()`alter table pica_castings add column if not exists started_group uuid`;
   await sql()`alter table pica_castings add column if not exists closed_at timestamptz`;
   await sql()`alter table pica_castings add column if not exists cancelled boolean not null default false`;
   await sql()`alter table pica_castings add column if not exists slots int not null default 0`;
@@ -602,9 +603,10 @@ export async function castingEvents(ids: string[]): Promise<Set<string>> {
 /** ▶ The day has come: everyone booked is brought together at the studio as one group shoot, and the event is done. */
 export async function startCastingShoot(userId: string, eventId: string, personName: string): Promise<{ groupId?: string; characterId?: string }> {
   await ensure();
-  const [c] = await sql()`select id, title from pica_castings where event_id = ${eventId} and user_id = ${userId}`;
+  const [c] = await sql()`select id, title, started_group from pica_castings where event_id = ${eventId} and user_id = ${userId}`;
   if (!c) throw new BizError("That isn't a casting-call shoot.");
   const [ev] = await sql()`select character_ids, day::text as day from todo_events where id = ${eventId} and user_id = ${userId}`;
+  if (!ev && c.started_group) return { groupId: String(c.started_group) }; // already started (a second tap): just open it
   if (!ev) throw new BizError("That event wasn't found.");
   const ids = ((ev.character_ids as string[]) || []).map(String);
   if (!ids.length) throw new BizError("Nobody is booked yet.");
@@ -612,10 +614,10 @@ export async function startCastingShoot(userId: string, eventId: string, personN
     const gone = await awayFor(userId, id).catch(() => null);
     if (gone) { const [ch] = await sql()`select name from chat_characters where id = ${id}`; throw new BizError(awayText(String(ch?.name || "She"), gone)); }
   }
-  const finish = () => sql()`delete from todo_events where id = ${eventId} and user_id = ${userId}`.then(() => sql()`update pica_castings set event_id = null where id = ${c.id}`);
+  const finish = (gid?: string) => sql()`delete from todo_events where id = ${eventId} and user_id = ${userId}`.then(() => sql()`update pica_castings set started_group = ${gid || null} where id = ${c.id}`);
   if (ids.length < 2) { await finish(); return { characterId: ids[0] }; } // just one booked: it's her chat
   const g = await bringTogether(userId, ids[0], ids.slice(1), `${await studioName(userId)} studio — ${String(c.title)}`.slice(0, 120), personName);
-  await finish();
+  await finish(g.id);
   return { groupId: g.id };
 }
 

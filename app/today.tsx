@@ -35,8 +35,10 @@ function Events({ refresh, onChat, onGroup }: { refresh: number; onChat?: (id: s
     setStarting(e.id);
     try {
       const r = await data<{ groupId?: string; characterId?: string }>("events.start", { id: e.id });
+      setTick(t => t + 1); // the event is gone from the list now
       if (r.groupId) onGroup?.(r.groupId); else if (r.characterId) onChat?.(r.characterId);
-    } catch (x) { void confirmAsk(x instanceof Error ? x.message : "Couldn't start it.", { yes: "OK" }); }
+    } catch (x) {
+      setTick(t => t + 1); void confirmAsk(x instanceof Error ? x.message : "Couldn't start it.", { yes: "OK" }); }
     setStarting("");
   };
   const blank: EvForm = { id: "", source: "event", title: "", day: today, time: "", details: "", ids: [], orig: "" };
