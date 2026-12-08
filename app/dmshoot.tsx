@@ -25,6 +25,18 @@ export function DmShootSheet({ id, who, onClose, onShots }: { id: string; who: s
   const [place, setPlace] = useState(""); // 📍 the studio backdrop for this shot
   const [sameBg, setSameBg] = useState(false); // same background as the first shot
   const [withMe, setWithMe] = useState(false); // 🙋 me in the shot too
+  const [calls, setCalls] = useState<{ id: string; title: string; when: string; fee: number }[]>([]); // 📣 my open casting calls
+  const [callId, setCallId] = useState("");
+  useEffect(() => {
+    api<{ castings: { id: string; title: string; when: string; fee: number; closed: boolean; cancelled: boolean }[] }>("/api/pica", { action: "casting.list" })
+      .then(r => setCalls(r.castings.filter(c => !c.closed && !c.cancelled))).catch(() => {});
+  }, []);
+  const signUp = () => run("signup", async () => {
+    await api("/api/pica", { action: "casting.signup", id, castingId: callId });
+    const c = calls.find(x => x.id === callId);
+    setMsg(`✅ ${who} is signed up and booked${c ? ` for “${c.title}”` : ""}.`);
+    setCallId(""); await load(); // the agreed pay fills in below
+  });
   const load = () => api<State>("/api/pica", { action: "dm.shoot.state", id }).then(r => { setSt(r); setFee(f => (f === "" && r.agreed && !(r.shoot?.paid) ? String(r.agreed) : f)); }) // 🤝 the agreed amount fills in
     .catch(e => setErr(e instanceof Error ? e.message : "Couldn't load it."));
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
@@ -70,6 +82,15 @@ export function DmShootSheet({ id, who, onClose, onShots }: { id: string; who: s
               <span>Same background as the first shot</span>
             </label>}
             <button className="btn" onClick={shoot} disabled={!!busy || desc.trim().length < 5} data-testid="dm-shoot-take">{busy === "shot" ? `Shooting… about a minute` : "📸 Take shot"}</button>
+            {calls.length > 0 && <div style={{ fontSize: 13, fontWeight: 700 }}>📣 Sign {who} up for a casting call
+              <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                <select value={callId} onChange={e => setCallId(e.target.value)} aria-label="Casting call" data-testid="dm-shoot-call" style={{ flex: 1, minWidth: 0, borderRadius: 12 }}>
+                  <option value="">Pick a casting call…</option>
+                  {calls.map(c => <option key={c.id} value={c.id}>{c.title}{c.when ? ` · ${c.when}` : ""}{c.fee ? ` · ${money(c.fee)}` : ""}</option>)}
+                </select>
+                <button type="button" className="btn" onClick={signUp} disabled={!!busy || !callId} data-testid="dm-shoot-signup">{busy === "signup" ? "Signing up…" : "Sign up"}</button>
+              </div>
+            </div>}
             <div style={{ fontSize: 13, fontWeight: 700 }}>💵 Pay {who} <span className="muted" style={{ fontWeight: 500 }}>· you have {money(st.wallet)}</span>
               {!!st.agreed && <div className="muted" style={{ fontWeight: 500, fontSize: 12, marginTop: 2 }}>🤝 Agreed pay: {money(st.agreed)}. Pay more and it counts as a bonus she&apos;ll notice.</div>}
               <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
