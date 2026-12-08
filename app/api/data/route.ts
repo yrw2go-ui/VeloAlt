@@ -22,6 +22,7 @@ import { cleanTags } from "../../lib/text";
 import { deleteMessages } from "../../lib/forget";
 import { missingSchema, sql } from "../../lib/db";
 import { upcoming, addEvent, updateEvent, deleteEvent } from "../../lib/events";
+import { startCastingShoot } from "../../lib/casting";
 import { resolveCaller } from "../../lib/caller";
 import { allow } from "../../lib/rateLimit";
 import { isValidTimeZone, localDate, zonedParts } from "../../lib/localTime";
@@ -1020,6 +1021,12 @@ export async function POST(req: NextRequest) {
       case "events.update": {
         try { if (!(await updateEvent(me, b.source, String(b.id || ""), b))) return bad("That event wasn't found."); } catch (e) { return bad(e instanceof Error ? e.message : "Couldn't save it."); }
         return NextResponse.json({ ok: true });
+      }
+      // ▶ A casting-call shoot on the Today tab: bring everyone booked together at the studio.
+      case "events.start": {
+        const [u] = await sql()`select name from users where id = ${me}`;
+        try { return NextResponse.json(await startCastingShoot(me, String(b.id || ""), String(u?.name || ""))); }
+        catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       case "events.delete": {
         if (!(await deleteEvent(me, b.source, String(b.id || "")))) return bad("That event wasn't found.");

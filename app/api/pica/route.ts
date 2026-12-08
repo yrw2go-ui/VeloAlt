@@ -397,7 +397,7 @@ export async function POST(req: NextRequest) {
             if (answers.some(v => !v.ok)) return NextResponse.json({ posted: false, answers });
           }
           if (pic?.characterId && over.includes(pic.characterId)) await postedAnyway(me, pic.characterId, { description: pic.description, studio: "", personName: String(u5?.name || ""), peek: pic.peek, pica: true, theirLine: String((b.theirLines as Record<string, unknown> | undefined)?.[pic.characterId] || "").slice(0, 200) });
-          return NextResponse.json(await createCasting(me, { title: String(b.title || ""), attire: String(b.attire || ""), details: String(b.details || ""), fee: Number(b.fee), boldness: Number(b.boldness), slots: Number(b.slots) || 0 }, String(u5?.name || ""), pic ? mid : ""));
+          return NextResponse.json(await createCasting(me, { title: String(b.title || ""), attire: String(b.attire || ""), details: String(b.details || ""), fee: Number(b.fee), boldness: Number(b.boldness), slots: Number(b.slots) || 0, day: String(b.day || ""), time: String(b.time || "") }, String(u5?.name || ""), pic ? mid : ""));
         } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       case "casting.get": {

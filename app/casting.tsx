@@ -26,6 +26,8 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
   const [details, setDetails] = useState("");
   const [fee, setFee] = useState("500");
   const [bold, setBold] = useState(5);
+  const [day, setDay] = useState(""); // 🗓️ when the shoot is, so they know if they need to call off work or skip class
+  const [time, setTime] = useState("");
   const [slots, setSlots] = useState(0); // 0 = open up to 8
   const [who, setWho] = useState<"any" | "female" | "male">("any");
   const [busy, setBusy] = useState(false);
@@ -42,6 +44,7 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
         details,
         fee: Number(fee) || 0,
         boldness: bold,
+        day, time,
         slots,
         who,
         ...(pic?.mediaId ? { mediaId: pic.mediaId } : {}),
@@ -83,6 +86,13 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
               <input type="range" min={0} max={10} value={bold} onChange={e => setBold(Number(e.target.value))} data-testid="casting-bold" style={{ width: "100%", marginTop: 4 }} />
               <span className="muted" style={{ fontWeight: 500, fontSize: 11 }}>Each of them decides from her own personality — a bolder look means fewer say yes. At the top end, the shoot can be fully explicit (nudity / sexual content).</span>
             </label>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>🗓️ When is the shoot?
+              <div className="row" style={{ gap: 8, marginTop: 4 }}>
+                <input type="date" value={day} min={new Date().toLocaleDateString("en-CA")} onChange={e => setDay(e.target.value)} aria-label="Shoot day" data-testid="casting-day" style={{ flex: 1 }} />
+                <input type="time" value={time} onChange={e => setTime(e.target.value)} aria-label="Start time" data-testid="casting-time" style={{ flex: 1 }} />
+              </div>
+              <span className="muted" style={{ fontWeight: 500, fontSize: 11 }}>They see this, so they know if they&apos;d have to call off work, skip class, or can&apos;t make it. Booked ones land on your Today list as one group shoot.</span>
+            </div>
             <textarea value={details} onChange={e => setDetails(e.target.value)} rows={3} maxLength={600} data-testid="casting-details" placeholder="What's the shoot, where, when, what you're looking for…" style={{ resize: "vertical", borderRadius: 12 }} />
             <label style={{ fontSize: 13, fontWeight: 700 }}>Open to
               <select value={who} onChange={e => setWho(e.target.value as "any" | "female" | "male")} data-testid="casting-who" style={{ marginTop: 4, display: "block", width: "100%" }}>
@@ -104,7 +114,7 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
               </div>
             </div>
             {err && <div style={{ color: "var(--bad)", fontSize: 13 }}>⚠️ {err}</div>}
-            <button className="btn" onClick={post} disabled={busy || title.trim().length < 3} data-testid="casting-post">{busy ? "Posting… they're deciding" : "📣 Post casting call"}</button>
+            <button className="btn" onClick={post} disabled={busy || title.trim().length < 3 || !day || !time} data-testid="casting-post">{busy ? "Posting… they're deciding" : "📣 Post casting call"}</button>
           </>
         )}
       </div>

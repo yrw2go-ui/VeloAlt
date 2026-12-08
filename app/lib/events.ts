@@ -2,9 +2,10 @@
 // in them) and the plans you and a character made in chat — with the date it's on and who's in it.
 import { sql } from "./db";
 import { scrub } from "./secrets";
+import { castingEvents } from "./casting";
 
 export type Who = { id: string; name: string; portrait: string | null };
-export type Ev = { id: string; source: "event" | "plan"; title: string; details: string; day: string; time: string; who: Who[] };
+export type Ev = { id: string; source: "event" | "plan"; title: string; details: string; day: string; time: string; who: Who[]; shoot?: boolean };
 export type EvForm = { title?: unknown; details?: unknown; day?: unknown; time?: unknown; characterIds?: unknown };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -39,6 +40,8 @@ export async function upcoming(userId: string, today: string): Promise<Ev[]> {
     ...evs.map(e => ({ id: String(e.id), source: "event" as const, title: String(e.title), details: String(e.details || ""), day: String(e.day), time: String(e.at_time || ""), who: ((e.character_ids as string[]) || []).map(i => who.get(String(i))).filter((x): x is Who => !!x) })),
     ...plans.map(p => ({ id: String(p.id), source: "plan" as const, title: String(p.title), details: String(p.details || ""), day: String(p.day), time: String(p.at_time || ""), who: [who.get(String(p.character_id))].filter((x): x is Who => !!x) })),
   ];
+  const shoots = await castingEvents(evs.map(e => String(e.id))).catch(() => new Set<string>());
+  for (const o of out) if (o.source === "event" && shoots.has(o.id)) o.shoot = true;
   return out.sort((a, b) => (a.day + (a.time || "99:99")).localeCompare(b.day + (b.time || "99:99")));
 }
 

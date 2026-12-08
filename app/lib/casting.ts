@@ -10,6 +10,9 @@ import { getCharacterFor, type Character } from "./characters";
 import { cleanTraits } from "./traits";
 import { brainFor } from "./whichBrain";
 import { studioName, payModels, BizError, MAX_FEE } from "./shootBiz";
+import { bringTogether } from "./groups";
+import { awayFor, awayText } from "./picagram";
+import { clock12, DAYS, type Work } from "./work";
 
 let ready: Promise<void> | null = null;
 const ensure = () => (ready ??= (async () => {
@@ -17,6 +20,9 @@ const ensure = () => (ready ??= (async () => {
   await sql()`create table if not exists pica_casting_apps (id uuid primary key default gen_random_uuid(), casting_id uuid not null, user_id uuid not null, character_id uuid, decision text not null, reason text not null default '', status text not null default 'applied', paid boolean not null default false, created_at timestamptz not null default now())`;
   await sql()`alter table pica_casting_apps alter column character_id drop not null`;
   await sql()`alter table pica_casting_apps add column if not exists account_id uuid`;
+  await sql()`alter table pica_castings add column if not exists day date`;
+  await sql()`alter table pica_castings add column if not exists at_time text not null default ''`;
+  await sql()`alter table pica_castings add column if not exists event_id uuid`;
   await sql()`alter table pica_castings add column if not exists slots int not null default 0`;
   // One app per character / per account on a casting — stops duplicate signups
   await sql()`create unique index if not exists pica_casting_apps_cast_char on pica_casting_apps (casting_id, character_id) where character_id is not null`.catch(() => {});
@@ -81,8 +87,37 @@ const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 const clampSlots = (n: number) => Math.max(0, Math.min(8, Math.round(Number(n) || 0)));
 const maxBook = (slots: number) => (slots > 0 ? slots : 8);
 
-export type CastIn = { title: string; attire: string; details: string; fee: number; boldness: number; slots?: number; who?: "any" | "female" | "male" };
-export type CastTag = { id: string; title: string; attire: string; fee: number; boldness: number; slots: number; signed: number; booked: number };
+export type CastIn = { title: string; attire: string; details: string; fee: number; boldness: number; slots?: number; who?: "any" | "female" | "male"; day?: string; time?: string };
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const SHOOT_MINS = 180; // a shoot is blocked out for about three hours
+const mins = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
+/** "Sat, Dec 12 at 2:00 PM" */
+export const whenText = (day?: string, time?: string) => day ? `${new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}${time ? ` at ${clock12(time)}` : ""}` : "";
+
+/** Does the shoot land on her work or her class? (Her own weekly hours, for about three hours from the start.) */
+export function clashOf(w: Work, day?: string, time?: string): "work" | "class" | null {
+  if (!day || !time || !DAY_RE.test(day)) return null;
+  const dow = new Date(`${day}T12:00:00Z`).getUTCDay();
+  const a = mins(time), b = a + SHOOT_MINS;
+  const hit = (ds: unknown, s?: string, e?: string) => {
+    if (!Array.isArray(ds) || !s || !e || !ds.includes(dow)) return false;
+    const x = mins(s), y = mins(e) <= x ? 24 * 60 : mins(e);
+    return a < y && b > x;
+  };
+  if (hit(w.class_days, w.class_start, w.class_end)) return "class";
+  if (hit(w.work_days, w.work_start, w.work_end)) return "work";
+  return null;
+}
+
+/** 🗓️ Can she make it? "work" / "class" = it clashes (she'd have to call off or skip), "away" = out of town. */
+async function conflictFor(userId: string, c: Character, call: CastIn): Promise<"work" | "class" | "away" | null> {
+  const gone = await awayFor(userId, c.id).catch(() => null);
+  if (gone && call.day && gone.until >= call.day) return "away";
+  return clashOf(c, call.day, call.time);
+}
+export type CastTag = { id: string; title: string; attire: string; fee: number; boldness: number; slots: number; signed: number; booked: number; when?: string };
 
 /** Who the listing is open to — explicit who field, or phrases like "females only" in the text. */
 export function wantedGender(c: { title?: string; attire?: string; details?: string; who?: string }): "any" | "female" | "male" {
@@ -123,13 +158,13 @@ function isAdultContentOpen(bio = ""): boolean {
  * Boldest (10) needs ~$1000+ before a majority of open types say yes; $2k sways more to try once.
  * OnlyFans / sexually public bios skip a lot of that hesitation.
  */
-export function wouldApply(traits: unknown, c: { fee: number; boldness: number }, roll = Math.random(), bio = ""): boolean {
+export function wouldApply(traits: unknown, c: { fee: number; boldness: number }, roll = Math.random(), bio = "", clash = 0): boolean {
   const t = cleanTraits(traits);
   const of = isAdultContentOpen(bio);
   const fee = c.fee;
   const b = c.boldness;
 
-  let score = comfortOf(traits) - b;
+  let score = comfortOf(traits) - b - clash;
 
   if (b >= 10) score -= of ? 1 : 4.5;
   else if (b >= 9) score -= of ? 0.5 : 3;
@@ -176,14 +211,14 @@ const plain = (yes: boolean, boldness: number) => yes
   ? [boldness >= 9 ? "I'm in — I know it's explicit and I'm fine with that." : "I'm in 🙂", "Count me in!", "Sounds fun — sign me up."][Math.floor(Math.random() * 3)]
   : boldness >= 6 ? ["That's more than I'm comfortable with, sorry.", "Not my thing — pass.", "Hard no on that look 🙈"][Math.floor(Math.random() * 3)] : ["Not for me this time.", "I'll pass on this one.", "Can't make it work, sorry."][Math.floor(Math.random() * 3)];
 
-async function reasonFor(c: Character, yes: boolean, call: CastIn, agency: string, who: string): Promise<string> {
+async function reasonFor(c: Character, yes: boolean, call: CastIn, agency: string, who: string, clash: "work" | "class" | "away" | null = null): Promise<string> {
   const explicit = boldNote(call.boldness);
   const publicNote = call.boldness >= 8
     ? "This will be posted publicly on Picagram. Most people hesitate about public explicit work unless the pay is high or they already do adult content."
     : "";
   const raw = await writeText(await brainForCharacter(c.id), `You are ${c.name}. ${c.personality || ""}
-You just saw a casting call from ${agency}, the modeling agency run by ${who || "someone you know"}: "${call.title}" — the look is ${call.attire || "not specified"}, rated ${BOLD_LABELS[call.boldness] || ""}, and it pays ${call.fee ? money(call.fee) : "nothing"}.
-${explicit ? explicit + "\n" : ""}${publicNote ? publicNote + "\n" : ""}You have decided to ${yes ? "SIGN UP for it" : "PASS on it"}. Write what you would say about it in ONE short line (under 140 characters), in your own voice and the way you really text — ${yes ? "excited, nervous, cheeky, professional or about the money, whatever fits you" : "polite, blunt, embarrassed or joking — hesitation about public/explicit is normal"}. If the shoot is explicit and you signed up, it is fine to acknowledge that you know what you are agreeing to. No quotation marks, no stock phrases. Output only the line.`,
+You just saw a casting call from ${agency}, the modeling agency run by ${who || "someone you know"}: "${call.title}" — the look is ${call.attire || "not specified"}, rated ${BOLD_LABELS[call.boldness] || ""}, and it pays ${call.fee ? money(call.fee) : "nothing"}. The shoot is ${whenText(call.day, call.time)}.${clash === "work" ? " That is during your work shift." : clash === "class" ? " That is during your class." : clash === "away" ? " You're out of town then." : ""}
+${explicit ? explicit + "\n" : ""}${publicNote ? publicNote + "\n" : ""}You have decided to ${yes ? `SIGN UP for it${clash === "work" ? " — you'd call off work for it, and you say so" : clash === "class" ? " — you'd skip class for it, and you say so" : ""}` : `PASS on it${clash === "work" ? " (you can't get out of work)" : clash === "class" ? " (you can't miss class)" : clash === "away" ? " (you're away)" : ""}`}. Write what you would say about it in ONE short line (under 140 characters), in your own voice and the way you really text — ${yes ? "excited, nervous, cheeky, professional or about the money, whatever fits you" : "polite, blunt, embarrassed or joking — hesitation about public/explicit is normal"}. If the shoot is explicit and you signed up, it is fine to acknowledge that you know what you are agreeing to. No quotation marks, no stock phrases. Output only the line.`,
     "Write your line.", 80, { ms: 15_000 }).catch(() => "");
   return scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
 }
@@ -194,7 +229,7 @@ const say = (userId: string, characterId: string, role: "user" | "assistant", co
 
 function captionFor(call: CastIn, explicit: string): string {
   const need = call.slots && call.slots > 0 ? `Need: ${call.slots} model${call.slots === 1 ? "" : "s"}` : "";
-  return [`📣 CASTING CALL — ${call.title}`, call.attire && `Look: ${call.attire} (${BOLD_LABELS[call.boldness]})`, explicit, `Pay: ${call.fee ? `${money(call.fee)} per model` : "unpaid"}`, need, call.details].filter(Boolean).join("\n");
+  return [`📣 CASTING CALL — ${call.title}`, call.attire && `Look: ${call.attire} (${BOLD_LABELS[call.boldness]})`, explicit, call.day ? `When: ${whenText(call.day, call.time)}` : "", `Pay: ${call.fee ? `${money(call.fee)} per model` : "unpaid"}`, need, call.details].filter(Boolean).join("\n");
 }
 
 /** 📣 Post the casting call to Pica under your agency, and let each character decide.
@@ -211,7 +246,10 @@ export async function createCasting(userId: string, input: CastIn, personName = 
     boldness: Math.max(0, Math.min(10, Math.round(Number(input.boldness) || 0))),
     slots: clampSlots(input.slots ?? 0),
     who: input.who === "female" || input.who === "male" ? input.who : "any",
+    day: String(input.day || "").trim(), time: String(input.time || "").trim(),
   };
+  if (!DAY_RE.test(call.day!) || Number.isNaN(Date.parse(call.day!))) throw new BizError("Pick the day of the shoot.");
+  if (!TIME_RE.test(call.time!)) throw new BizError("Pick what time it starts.");
   // Block duplicate casting posts (same title + pay + boldness within 24h — stops double-taps and repeats)
   const [dup] = await sql()`select id, post_id from pica_castings
     where user_id = ${userId}
@@ -231,7 +269,7 @@ export async function createCasting(userId: string, input: CastIn, personName = 
   const cap = [captionFor(call, explicit), whoLine].filter(Boolean).join("\n");
   const [post] = await sql()`insert into pica_posts (user_id, author_id, kind, caption, photo, media_id, likes_target, seen_at) values (${userId}, null, ${mid ? "photo" : "text"}, ${cap.slice(0, 2100)}, '', ${mid}, ${80 + Math.floor(Math.random() * 400)}, now()) returning id`;
   await sql()`insert into pica_pro_posts (post_id, user_id, studio, models, paid) values (${post.id}, ${userId}, ${agency}, '{}'::text[], 0)`;
-  const [row] = await sql()`insert into pica_castings (user_id, post_id, title, attire, details, fee, boldness, slots) values (${userId}, ${post.id}, ${call.title}, ${call.attire}, ${call.details}, ${call.fee}, ${call.boldness}, ${call.slots ?? 0}) returning id`;
+  const [row] = await sql()`insert into pica_castings (user_id, post_id, title, attire, details, fee, boldness, slots, day, at_time) values (${userId}, ${post.id}, ${call.title}, ${call.attire}, ${call.details}, ${call.fee}, ${call.boldness}, ${call.slots ?? 0}, ${String(call.day)}::date, ${String(call.time)}) returning id`;
   const ids = (await sql()`select id from chat_characters where created_by = ${userId} and (owner_id is null or intro_status = 'accepted')`).map(r => String(r.id)).sort(() => Math.random() - 0.5).slice(0, 12);
   const chars = (await Promise.all(ids.map(id => getCharacterFor(userId, id).catch(() => null)))).filter((c): c is Character => !!c);
   let signed = 0;
@@ -240,16 +278,18 @@ export async function createCasting(userId: string, input: CastIn, personName = 
     // Females-only / males-only listings: wrong gender never signs up (silent skip)
     if (!genderOk(who, c.gender)) return;
     const openText = `${c.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${c.personality || ""} ${c.backstory || ""}`;
-    const yes = wouldApply(c.traits, call, Math.random(), openText);
-    // ~50% of rejections are silent: no AI call, no row — saves credits
-    if (!yes && Math.random() < 0.5) return;
-    const reason = await reasonFor(c, yes, call, agency, personName);
+    const clash = await conflictFor(userId, c, call);
+    // Out of town: no. A work or class clash: she'd have to call off or skip, so only if she really wants it.
+    const yes = clash === "away" ? false : wouldApply(c.traits, call, Math.random(), openText, clash ? 3 : 0);
+    // ~50% of rejections are silent: no AI call, no row — saves credits (a clash is always worth saying)
+    if (!yes && !clash && Math.random() < 0.5) return;
+    const reason = await reasonFor(c, yes, call, agency, personName, clash);
     await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${row.id}, ${userId}, ${c.id}, ${yes ? "yes" : "no"}, ${reason})`;
     responded++;
     if (yes) {
       signed++;
       // Context as user + HER own signup line as assistant so the brain owns the decision
-      await say(userId, c.id, "user", `📣 Casting call from ${agency} on Pica: "${call.title}" — look: ${call.attire || "not specified"} (${BOLD_LABELS[call.boldness]}); pay: ${call.fee ? money(call.fee) : "none"}. ${explicit ? explicit + " " : ""}${personName || "They"} runs the agency. You chose to sign up. Reply as yourself.`);
+      await say(userId, c.id, "user", `📣 Casting call from ${agency} on Pica: "${call.title}" — look: ${call.attire || "not specified"} (${BOLD_LABELS[call.boldness]}); pay: ${call.fee ? money(call.fee) : "none"}; when: ${whenText(call.day, call.time)}${clash === "work" ? " — that's during your work, so you'd have to call off" : clash === "class" ? " — that's during your class, so you'd have to skip" : ""}. ${explicit ? explicit + " " : ""}${personName || "They"} runs the agency. You chose to sign up. Reply as yourself.`);
       await say(userId, c.id, "assistant", reason);
     }
   }));
@@ -261,7 +301,7 @@ export async function createCasting(userId: string, input: CastIn, personName = 
     let reason = "";
     if (yes) {
       const raw = await writeText(await brainFor(userId), `You are ${a.name}, a regular person on a photo-sharing app. ${a.personality || a.bio || ""}
-You just saw a casting call from ${agency}, a modeling agency: "${call.title}" — the look is ${call.attire || "not specified"}, rated ${BOLD_LABELS[call.boldness]}, paying ${call.fee ? money(call.fee) : "nothing"}.
+You just saw a casting call from ${agency}, a modeling agency: "${call.title}" — the look is ${call.attire || "not specified"}, rated ${BOLD_LABELS[call.boldness]}, paying ${call.fee ? money(call.fee) : "nothing"}, on ${whenText(call.day, call.time)}.
 ${explicit ? explicit + "\n" : ""}You decided to SIGN UP. Write what you'd message the agency in ONE short line (under 140 characters), in your own voice. No quotation marks. Output only the line.`,
         "Write your line.", 80, { ms: 15_000 }).catch(() => "");
       reason = scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(true, call.boldness);
@@ -287,7 +327,7 @@ export async function updateCastingFee(userId: string, castingId: string, feeIn:
   await ensure();
   if (!/^[0-9a-f-]{36}$/i.test(castingId)) throw new BizError("That casting call wasn't found.");
   const fee = Math.max(0, Math.min(MAX_FEE, Math.round(Number(feeIn) || 0)));
-  const [c] = await sql()`select id, post_id, title, attire, details, fee, boldness, slots from pica_castings where id = ${castingId} and user_id = ${userId}`;
+  const [c] = await sql()`select id, post_id, title, attire, details, fee, boldness, slots, day::text as day, at_time from pica_castings where id = ${castingId} and user_id = ${userId}`;
   if (!c) throw new BizError("That casting call wasn't found.");
   if (Number(c.fee) === fee) return { fee, signed: 0, changed: 0 };
 
@@ -299,6 +339,7 @@ export async function updateCastingFee(userId: string, castingId: string, feeIn:
     fee,
     boldness: Number(c.boldness) || 0,
     slots: clampSlots(c.slots),
+    day: c.day ? String(c.day) : undefined, time: String(c.at_time || ""),
   };
   const agency = await studioName(userId);
   const explicit = boldNote(call.boldness);
@@ -366,7 +407,7 @@ export type App = { id: string; characterId: string | null; accountId: string | 
 
 export async function castingFor(userId: string, postId: string): Promise<{ casting: CastTag; apps: App[] } | null> {
   await ensure();
-  const [c] = await sql()`select id, title, attire, fee, boldness, slots from pica_castings where post_id = ${postId} and user_id = ${userId}`;
+  const [c] = await sql()`select id, title, attire, fee, boldness, slots, day::text as day, at_time from pica_castings where post_id = ${postId} and user_id = ${userId}`;
   if (!c) return null;
   // Booked first (always visible after refresh), then signed-up, then passed
   const rows = await sql()`select a.id, a.character_id, a.account_id, a.decision, a.reason, a.status, a.paid, coalesce(ch.name, ac.name, 'Unknown') as name, coalesce(f.url, af.url) as portrait
@@ -394,6 +435,7 @@ export async function castingFor(userId: string, postId: string): Promise<{ cast
       attire: String(c.attire),
       fee: Number(c.fee),
       boldness: Number(c.boldness),
+      when: whenText(c.day ? String(c.day) : undefined, String(c.at_time || "")),
       slots: clampSlots(c.slots),
       signed: apps.filter(a => a.decision === "yes").length,
       booked,
@@ -462,7 +504,7 @@ export async function bookApplicant(userId: string, appId: string, personName = 
   await ensure();
   const [a] = await sql()`select a.id, a.character_id, a.account_id, a.status, a.decision, a.casting_id from pica_casting_apps a where a.id = ${appId} and a.user_id = ${userId}`;
   if (!a || a.decision !== "yes" || a.status !== "applied") return false;
-  const [c] = await sql()`select title, fee, boldness, slots from pica_castings where id = ${a.casting_id}`;
+  const [c] = await sql()`select title, fee, boldness, slots, day::text as day, at_time from pica_castings where id = ${a.casting_id}`;
   if (!c) return false;
   const [cnt] = await sql()`select count(*)::int as n from pica_casting_apps where casting_id = ${a.casting_id} and status = 'booked'`;
   const limit = maxBook(clampSlots(c.slots));
@@ -471,12 +513,14 @@ export async function bookApplicant(userId: string, appId: string, personName = 
   const [upd] = await sql()`update pica_casting_apps set status = 'booked' where id = ${a.id} and user_id = ${userId} and decision = 'yes' and status = 'applied' returning character_id, account_id, casting_id`;
   if (!upd) return false;
   const explicit = boldNote(Number(c.boldness) || 0);
+  const when = whenText(c.day ? String(c.day) : undefined, String(c.at_time || ""));
   if (!upd.character_id) {
-    await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${upd.account_id}, 'assistant', ${`Just saw I'm booked for "${c?.title}"${Number(c?.fee) ? ` — ${money(Number(c.fee))}` : ""}! So excited. When do you want me?`})`.catch(() => {});
+    await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${upd.account_id}, 'assistant', ${`Just saw I'm booked for "${c?.title}"${when ? ` on ${when}` : ""}${Number(c?.fee) ? ` — ${money(Number(c.fee))}` : ""}! So excited.${when ? "" : " When do you want me?"}`})`.catch(() => {});
     return true;
   }
   // Remind them they already signed up, then that they were booked — so they don't deny the signup
-  await say(userId, String(upd.character_id), "user", `📣 You're booked. You already signed up for "${c?.title}" at ${await studioName(userId)}${Number(c?.fee) ? ` (${money(Number(c.fee))})` : ""}, and ${personName || "they"} just picked you. ${explicit ? explicit + " " : ""}This is real — you applied and got the job. React the way you really would.`);
+  await say(userId, String(upd.character_id), "user", `📣 You're booked. You already signed up for "${c?.title}" at ${await studioName(userId)}${when ? `, ${when}` : ""}${Number(c?.fee) ? ` (${money(Number(c.fee))})` : ""}, and ${personName || "they"} just picked you. It's on your Today list with anyone else who's booked. ${explicit ? explicit + " " : ""}This is real — you applied and got the job. React the way you really would.`);
+  await addToShootEvent(userId, String(upd.casting_id), String(upd.character_id)).catch(() => {});
   return true;
 }
 
@@ -522,4 +566,45 @@ export async function castingTags(postIds: string[]): Promise<Map<string, CastTa
     booked: Number(r.booked),
   });
   return out;
+}
+
+/** 📅 Everyone booked on a casting call shares ONE group event on the Today tab; later sign-ups are added to it. */
+async function addToShootEvent(userId: string, castingId: string, characterId: string): Promise<void> {
+  const [c] = await sql()`select title, details, fee, day::text as day, at_time, event_id from pica_castings where id = ${castingId} and user_id = ${userId}`;
+  if (!c?.day) return;
+  if (c.event_id) {
+    const r = await sql()`update todo_events set character_ids = case when ${characterId}::uuid = any(character_ids) then character_ids else array_append(character_ids, ${characterId}::uuid) end where id = ${c.event_id} and user_id = ${userId} returning id`;
+    if (r.length) return;
+  }
+  const details = [`📸 Casting-call photoshoot at ${await studioName(userId)}.`, Number(c.fee) ? `Pays ${money(Number(c.fee))}.` : "", "Tap Start when it begins — then you pick who's in each shot.", String(c.details || "")].filter(Boolean).join(" ").slice(0, 600);
+  const [ev] = await sql()`insert into todo_events (user_id, title, details, day, at_time, character_ids) values (${userId}, ${`📸 ${String(c.title)}`.slice(0, 120)}, ${details}, ${c.day}::date, ${String(c.at_time || "")}, ${[characterId]}::uuid[]) returning id`;
+  await sql()`update pica_castings set event_id = ${ev.id} where id = ${castingId}`;
+}
+
+/** Is this Today event a casting-call shoot? (so the Today tab can offer Start) */
+export async function castingEvents(ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  await ensure();
+  const rows = await sql()`select event_id from pica_castings where event_id = any(${ids}::uuid[])`.catch(() => []);
+  return new Set(rows.map(r => String(r.event_id)));
+}
+
+/** ▶ The day has come: everyone booked is brought together at the studio as one group shoot, and the event is done. */
+export async function startCastingShoot(userId: string, eventId: string, personName: string): Promise<{ groupId?: string; characterId?: string }> {
+  await ensure();
+  const [c] = await sql()`select id, title from pica_castings where event_id = ${eventId} and user_id = ${userId}`;
+  if (!c) throw new BizError("That isn't a casting-call shoot.");
+  const [ev] = await sql()`select character_ids, day::text as day from todo_events where id = ${eventId} and user_id = ${userId}`;
+  if (!ev) throw new BizError("That event wasn't found.");
+  const ids = ((ev.character_ids as string[]) || []).map(String);
+  if (!ids.length) throw new BizError("Nobody is booked yet.");
+  for (const id of ids) {
+    const gone = await awayFor(userId, id).catch(() => null);
+    if (gone) { const [ch] = await sql()`select name from chat_characters where id = ${id}`; throw new BizError(awayText(String(ch?.name || "She"), gone)); }
+  }
+  const finish = () => sql()`delete from todo_events where id = ${eventId} and user_id = ${userId}`.then(() => sql()`update pica_castings set event_id = null where id = ${c.id}`);
+  if (ids.length < 2) { await finish(); return { characterId: ids[0] }; } // just one booked: it's her chat
+  const g = await bringTogether(userId, ids[0], ids.slice(1), `${await studioName(userId)} studio — ${String(c.title)}`.slice(0, 120), personName);
+  await finish();
+  return { groupId: g.id };
 }
