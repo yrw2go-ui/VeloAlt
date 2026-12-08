@@ -27,10 +27,12 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
   const [fee, setFee] = useState("500");
   const [bold, setBold] = useState(5);
   const [slots, setSlots] = useState(0); // 0 = open up to 8
+  const [who, setWho] = useState<"any" | "female" | "male">("any");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState<{ postId: string; signed: number; passed: number } | null>(null);
   const post = async () => {
+    if (busy || done) return; // no double-post
     setBusy(true); setErr("");
     try {
       setDone(await api<{ postId: string; signed: number; passed: number }>("/api/pica", {
@@ -41,6 +43,7 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
         fee: Number(fee) || 0,
         boldness: bold,
         slots,
+        who,
         ...(pic?.mediaId ? { mediaId: pic.mediaId } : {}),
       }));
     }
@@ -81,6 +84,13 @@ export function CastingSheet({ pic, onClose, onPosted }: { pic?: { mediaId: stri
               <span className="muted" style={{ fontWeight: 500, fontSize: 11 }}>Each of them decides from her own personality — a bolder look means fewer say yes. At the top end, the shoot can be fully explicit (nudity / sexual content).</span>
             </label>
             <textarea value={details} onChange={e => setDetails(e.target.value)} rows={3} maxLength={600} data-testid="casting-details" placeholder="What's the shoot, where, when, what you're looking for…" style={{ resize: "vertical", borderRadius: 12 }} />
+            <label style={{ fontSize: 13, fontWeight: 700 }}>Open to
+              <select value={who} onChange={e => setWho(e.target.value as "any" | "female" | "male")} data-testid="casting-who" style={{ marginTop: 4, display: "block", width: "100%" }}>
+                <option value="any">Anyone</option>
+                <option value="female">Women only</option>
+                <option value="male">Men only</option>
+              </select>
+            </label>
             <label style={{ fontSize: 13, fontWeight: 700 }}>Models needed
               <select value={slots} onChange={e => setSlots(Number(e.target.value))} data-testid="casting-slots" style={{ marginTop: 4, display: "block", width: "100%" }}>
                 {SLOTS.map(n => <option key={n} value={n}>{n === 0 ? "No fixed limit (up to 8)" : `${n}`}</option>)}
@@ -181,13 +191,20 @@ export function ApplicantsSheet({ postId, onClose, onReach }: { postId: string; 
                 {busy === "fee" ? "Sending…" : "Update pay & resend"}
               </button>
             </div>
-            <div className="muted" style={{ fontWeight: 500, fontSize: 11, marginTop: 4 }}>Changing pay asks everyone to reconsider (booked stay booked).</div>
+            <div className="muted" style={{ fontWeight: 500, fontSize: 11, marginTop: 4 }}>Changing pay only re-asks people who passed. Anyone already signed up stays in.</div>
           </div>
         )}
         {g && full && g.apps.some(a => a.decision === "yes" && a.status === "applied") && (
           <div className="muted" style={{ fontSize: 12 }}>Slots are full ({booked}/{limit}). Pick carefully — book only who you want.</div>
         )}
-        {g && g.apps.filter(a => a.decision === "yes").map(row)}
+        {g && g.apps.some(a => a.status === "booked") && (
+          <div style={{ fontWeight: 700, fontSize: 13, marginTop: 4 }}>✅ Booked for the shoot ({booked}/{limit})</div>
+        )}
+        {g && g.apps.filter(a => a.status === "booked").map(row)}
+        {g && g.apps.some(a => a.decision === "yes" && a.status !== "booked") && (
+          <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Signed up — not booked yet</div>
+        )}
+        {g && g.apps.filter(a => a.decision === "yes" && a.status !== "booked").map(row)}
         {g && g.apps.some(a => a.decision === "no") && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Passed</div>}
         {g && g.apps.filter(a => a.decision === "no").map(row)}
         {g && !g.apps.length && <div className="muted">Nobody has responded yet.</div>}
