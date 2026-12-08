@@ -22,6 +22,7 @@ import { stamp } from "./lib/when";
 import { confirmAsk } from "./lib/dialog";
 import { useSwipe } from "./lib/swipe";
 import { DmPlanSheet, DmPlanBar, ymd, type DmPlan } from "./dmplan";
+import { DmShootSheet } from "./dmshoot";
 
 type Comment = { id: string; who: string; me: boolean; known: boolean; text: string; created_at: string };
 type Post = { id: string; saved: boolean; author: { id: string | null; name: string; portrait: string | null; away: string | null; account?: { id: string; handle: string; followed: boolean } }; kind: "image" | "text"; caption: string; media: Media | null; likes: number; liked: boolean; liked_by: string[]; comments: number; preview: Comment[]; created_at: string; all?: Comment[]; pro?: { studio: string; models: string[]; paid: number; casting?: { id: string; title: string; attire: string; fee: number; boldness: number; signed: number } } };
@@ -1117,6 +1118,7 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
   const [mySheet, setMySheet] = useState(false);
   // 📅 Plans with her: the sheet to make one, and what's coming up.
   const [planOpen, setPlanOpen] = useState(false);
+  const [shootOpen, setShootOpen] = useState(false); // 📷 a photoshoot with her
   const [plans, setPlans] = useState<DmPlan[]>([]);
   const [planBusy, setPlanBusy] = useState(false);
   const [planErr, setPlanErr] = useState("");
@@ -1256,6 +1258,7 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
       <div className="row" style={{ padding: "10px 14px", gap: 10, borderBottom: "1px solid var(--border)" }}>
         <button className="ghost" onClick={onClose} aria-label="Back" style={{ padding: "4px 10px" }}>←</button>
         {acc && <span onClick={() => onProfile(acc.id)} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", flex: 1, minWidth: 0 }}><Avatar name={acc.name} url={acc.avatar} size={32} /><b style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{acc.handle}</b></span>}
+        <button className="ghost" onClick={() => setShootOpen(true)} aria-label="Photoshoot" data-testid="dm-shoot-open" style={{ padding: "4px 10px" }}>📷</button>
         <button className="ghost" onClick={() => { setPlanErr(""); setPlanOpen(true); }} aria-label="Make a plan" data-testid="dm-plan-open" style={{ padding: "4px 10px" }}>📅</button>
         {acc && brains.length > 0 && (
           <label className="row" style={{ gap: 4, fontSize: 12 }} title="Her brain">🧠
@@ -1297,6 +1300,7 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
           </button>
         </div>
       )}
+      {shootOpen && <DmShootSheet id={id} who={acc?.name || "her"} onClose={() => setShootOpen(false)} onShots={added => setMsgs(m => [...(m || []), ...(added as unknown as DmMsg[])])} />}
       {planOpen && <DmPlanSheet who={acc?.name || "her"} busy={planBusy} err={planErr} onClose={() => setPlanOpen(false)} onSave={savePlan} />}
       {!selected && <DmPlanBar anyKind onStart={async p => {
         try {
