@@ -18,7 +18,7 @@ const ensure = () => (ready ??= (async () => {
   await sql()`alter table pica_casting_apps add column if not exists account_id uuid`;
 })().catch(() => { ready = null; }));
 
-export const BOLD_LABELS = ["fully modest", "modest", "casual and covered", "everyday fashion", "fitted and stylish", "swimwear / athletic", "swimwear, a bit daring", "daring", "very daring", "bold", "boldest (still tasteful)"];
+export const BOLD_LABELS = ["fully modest", "modest", "casual and covered", "everyday fashion", "fitted and stylish", "swimwear / athletic", "swimwear, a bit daring", "daring", "very daring, part nudity possible", "bold", "boldest (explicit sex possible)"];
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 export type CastIn = { title: string; attire: string; details: string; fee: number; boldness: number };
