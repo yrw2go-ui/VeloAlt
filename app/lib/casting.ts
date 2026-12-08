@@ -320,6 +320,57 @@ export async function castingFor(userId: string, postId: string): Promise<{ cast
   };
 }
 
+/** User is pushing them toward a casting call / shoot signup. */
+function userWantsSignup(text: string): boolean {
+  const s = text.toLowerCase();
+  return /\b(sign\s*up|signed\s*up|apply|applied|casting(\s*call)?|the\s+shoot|this\s+shoot|go\s+sign|go\s+apply|put\s+your\s+name|put\s+yourself|do\s+the\s+(shoot|job|casting))\b/.test(s)
+    || (/\b(casting|shoot|pica|picagram)\b/.test(s) && /\b(please|just|come\s+on|do\s+it|try\s+it|say\s+yes|go\s+for\s+it)\b/.test(s));
+}
+
+/** Character clearly agrees in this reply. */
+function replyAgreesSignup(text: string): boolean {
+  const s = text.toLowerCase();
+  if (/\b(not\s+signing|won'?t\s+sign|not\s+applying|i\s+won'?t|no\s+way|hard\s+pass|i'?m\s+not\s+doing)\b/.test(s)) return false;
+  return /\b(i'?ll\s+sign\s*up|i\s+will\s+sign\s*up|signing\s*up|i'?ll\s+apply|i\s+will\s+apply|count\s+me\s+in|i'?m\s+in\b|fine[,\s]+i'?ll\s+(do|sign|apply)|ok(ay)?[,\s]+i'?ll\s+(do|sign|apply)|i'?ll\s+do\s+it|i'?ll\s+go\s+(sign|apply)|you\s+win|alright[,\s]+i'?ll)\b/.test(s)
+    || (/\b(sign(ed|ing)?\s*up|applied)\b/.test(s) && /\b(ok|okay|fine|sure|alright|yes|yeah|yep)\b/.test(s));
+}
+
+/**
+ * If they talked her into an open casting call in chat, auto-add her as signed up.
+ * Returns the casting title when it worked, else null.
+ */
+export async function maybeSignUpFromChat(userId: string, characterId: string, userText: string, replyText: string): Promise<string | null> {
+  await ensure();
+  if (!userWantsSignup(userText) || !replyAgreesSignup(replyText)) return null;
+
+  // Most recent casting (last 14 days) she isn't already yes/booked on
+  const [c] = await sql()`
+    select c.id, c.title, c.attire, c.fee, c.boldness, c.details
+    from pica_castings c
+    where c.user_id = ${userId}
+      and c.created_at > now() - interval '14 days'
+      and not exists (
+        select 1 from pica_casting_apps a
+        where a.casting_id = c.id and a.character_id = ${characterId}
+          and (a.decision = 'yes' or a.status = 'booked')
+      )
+    order by c.created_at desc
+    limit 1`.catch(() => []);
+  if (!c) return null;
+
+  const reason = scrub(replyText.replace(/\s+/g, " ").trim()).slice(0, 220) || "Okay — I'm in.";
+  const [existing] = await sql()`select id, decision from pica_casting_apps where casting_id = ${c.id} and character_id = ${characterId} and user_id = ${userId}`.catch(() => []);
+  if (existing) {
+    await sql()`update pica_casting_apps set decision = 'yes', reason = ${reason}, status = 'applied' where id = ${existing.id}`;
+  } else {
+    await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${c.id}, ${userId}, ${characterId}, 'yes', ${reason})`;
+  }
+  const agency = await studioName(userId);
+  await say(userId, characterId, "user", `📣 You signed up for "${c.title}" at ${agency} (from this chat). You're on the list — not booked until they pick you.`);
+  await say(userId, characterId, "assistant", reason);
+  return String(c.title);
+}
+
 /** ✅ Book one who signed up — only if slots (or open max of 8) are not full. You pick who when too many signed up. */
 export async function bookApplicant(userId: string, appId: string, personName = ""): Promise<boolean> {
   await ensure();
