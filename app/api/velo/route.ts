@@ -8,6 +8,7 @@ import { sql } from "../../lib/db";
 import { brainFor } from "../../lib/whichBrain";
 import { mediaNote } from "../../lib/media";
 import { isHome, setHome, homeFromReply } from "../../lib/inPerson";
+import { maybeSignUpFromChat } from "../../lib/casting";
 
 // 💬 Velo in the app: chat, in-app calls, recaps and memory (see lib/brain.ts).
 // POST { mode, messages: [{role, content}], timeZone, name } → { reply, changed?, drafts? }
@@ -51,6 +52,14 @@ export async function POST(req: NextRequest) {
       const sc = character ? await activeScene(caller.userId, character.id).catch(() => null) : null;
       const [row] = await sql()`insert into velo_messages (user_id, role, content, character_id, scene_id) values (${caller.userId}, 'assistant', ${scrub(r.reply.slice(0, 8000))}, ${character?.id || null}, ${sc?.id || null}) returning id`;
       replyId = String(row.id);
+    }
+    // 📣 Talked into a casting call in chat → auto sign-up on the open call
+    if (mode === "chat" && character && r.reply) {
+      const lastUser = [...messages].reverse().find(m => m.role === "user");
+      const ut = typeof lastUser?.content === "string" ? lastUser.content : "";
+      if (ut && !ut.startsWith("[")) {
+        maybeSignUpFromChat(caller.userId, character.id, ut, r.reply).catch(() => {});
+      }
     }
     // 🏠 She lives with them and says she's home (or heading out): the Home / Out switch follows what she said.
     // (They can still flip it by hand any time.)
