@@ -23,6 +23,7 @@ const ensure = () => (ready ??= (async () => {
   await sql()`alter table pica_castings add column if not exists day date`;
   await sql()`alter table pica_castings add column if not exists at_time text not null default ''`;
   await sql()`alter table pica_castings add column if not exists event_id uuid`;
+  await sql()`alter table pica_castings add column if not exists closed_at timestamptz`;
   await sql()`alter table pica_castings add column if not exists slots int not null default 0`;
   // One app per character / per account on a casting — stops duplicate signups
   await sql()`create unique index if not exists pica_casting_apps_cast_char on pica_casting_apps (casting_id, character_id) where character_id is not null`.catch(() => {});
@@ -607,4 +608,43 @@ export async function startCastingShoot(userId: string, eventId: string, personN
   const g = await bringTogether(userId, ids[0], ids.slice(1), `${await studioName(userId)} studio — ${String(c.title)}`.slice(0, 120), personName);
   await finish();
   return { groupId: g.id };
+}
+
+export type CastRow = { id: string; postId: string | null; title: string; attire: string; fee: number; when: string; signed: number; booked: number; unpaid: number; closed: boolean };
+
+/** 📋 Every casting call you've posted, newest first, open ones on top. */
+export async function castingList(userId: string): Promise<CastRow[]> {
+  await ensure();
+  const rows = await sql()`select c.id, c.post_id, c.title, c.attire, c.fee, c.day::text as day, c.at_time, c.closed_at,
+      (select count(*)::int from pica_casting_apps a where a.casting_id = c.id and a.decision = 'yes') as signed,
+      (select count(*)::int from pica_casting_apps a where a.casting_id = c.id and a.status = 'booked') as booked,
+      (select count(*)::int from pica_casting_apps a where a.casting_id = c.id and a.status = 'booked' and not a.paid) as unpaid
+    from pica_castings c where c.user_id = ${userId} order by (c.closed_at is null) desc, c.created_at desc limit 100`;
+  return rows.map(r => ({ id: String(r.id), postId: r.post_id ? String(r.post_id) : null, title: String(r.title), attire: String(r.attire || ""), fee: Number(r.fee), when: whenText(r.day ? String(r.day) : undefined, String(r.at_time || "")),
+    signed: Number(r.signed), booked: Number(r.booked), unpaid: Number(r.unpaid), closed: !!r.closed_at }));
+}
+
+/** ✅ Close a casting call: everyone booked who hasn't been paid is paid, its Today event is cleared, and everyone
+ *  booked is told the shoot happened — whether or not it really did. */
+export async function closeCasting(userId: string, castingId: string, personName = ""): Promise<{ paid: number; people: number }> {
+  await ensure();
+  const [c] = await sql()`select id, title, fee, day::text as day, at_time, event_id, closed_at from pica_castings where id = ${castingId} and user_id = ${userId}`;
+  if (!c) throw new BizError("That casting call wasn't found.");
+  if (c.closed_at) throw new BizError("That casting call is already closed.");
+  const apps = await sql()`select id, character_id, account_id, paid from pica_casting_apps where casting_id = ${c.id} and user_id = ${userId} and status = 'booked'`;
+  let total = 0;
+  for (const a of apps) {
+    if (a.paid || Number(c.fee) <= 0) continue;
+    total += await payApplicant(userId, String(a.id), personName); // stops with a clear message if the money isn't there
+  }
+  await sql()`update pica_castings set closed_at = now(), event_id = null where id = ${c.id}`;
+  if (c.event_id) await sql()`delete from todo_events where id = ${c.event_id} and user_id = ${userId}`.catch(() => {});
+  const when = whenText(c.day ? String(c.day) : undefined, String(c.at_time || ""));
+  const agency = await studioName(userId);
+  for (const a of apps) {
+    const line = `📸 The "${c.title}" shoot at ${agency}${when ? ` (${when})` : ""} is done — it happened and it went well. ${Number(c.fee) ? `You've been paid ${money(Number(c.fee))}. ` : ""}Talk about it the way you would after a real shoot.`;
+    if (a.character_id) await say(userId, String(a.character_id), "user", line).catch(() => {});
+    else if (a.account_id) await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.account_id}, 'assistant', ${`Thanks for the shoot${Number(c.fee) ? " and the payment" : ""}! It was great. 🙏`})`.catch(() => {});
+  }
+  return { paid: total, people: apps.length };
 }
