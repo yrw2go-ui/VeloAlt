@@ -2,7 +2,7 @@
 // 📸 Your modeling business: post a shot from the shoot on Pica as professional work, and pay the models.
 import { showEarned } from "./earned";
 import { useEffect, useState } from "react";
-import { data } from "./lib/api";
+import { api, data } from "./lib/api";
 import { useBack } from "./lib/back";
 
 type State = { studio: string; wallet: number; agreed?: number; models: { id: string; name: string }[]; shots: { n: number; mediaId: string; url: string; description: string }[] };
@@ -20,6 +20,12 @@ export function ShootBizSheet({ scope, onClose, onLeave }: { scope: { characterI
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [calls, setCalls] = useState<{ id: string; title: string; when: string; fee: number }[]>([]); // 📣 my open casting calls
+  const [callId, setCallId] = useState("");
+  useEffect(() => {
+    api<{ castings: { id: string; title: string; when: string; fee: number; closed: boolean; cancelled: boolean }[] }>("/api/pica", { action: "casting.list" })
+      .then(r => setCalls(r.castings.filter(c => !c.closed && !c.cancelled))).catch(() => {});
+  }, []);
   useEffect(() => {
     data<State>("studio.biz.state", scope).then(r => {
       setSt(r); setStudio(r.studio); setWho(r.models.map(m => m.id)); setShot(r.shots.at(-1)?.mediaId || "");
@@ -75,6 +81,24 @@ export function ShootBizSheet({ scope, onClose, onLeave }: { scope: { characterI
                 ))}
               </div>
             </div>
+            {calls.length > 0 && who.length > 0 && <div style={{ fontSize: 13, fontWeight: 700 }}>📣 Sign {who.length === 1 ? "her" : "the ticked models"} up for a casting call
+              <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                <select value={callId} onChange={e => setCallId(e.target.value)} aria-label="Casting call" data-testid="biz-call" style={{ flex: 1, minWidth: 0, borderRadius: 12 }}>
+                  <option value="">Pick a casting call…</option>
+                  {calls.map(c => <option key={c.id} value={c.id}>{c.title}{c.when ? ` · ${c.when}` : ""}{c.fee ? ` · ${money(c.fee)}` : ""}</option>)}
+                </select>
+                <button type="button" className="btn" disabled={busy || !callId} data-testid="biz-signup" onClick={async () => {
+                  setBusy(true); setErr(""); setMsg("");
+                  try {
+                    const r = await api<{ signed: number; failed: string[] }>("/api/pica", { action: "casting.signupChars", castingId: callId, characterIds: who });
+                    setMsg(`✅ Signed up and booked ${r.signed}.${r.failed.length ? ` ${r.failed.join(" ")}` : ""}`);
+                    setCallId("");
+                    const s = await data<State>("studio.biz.state", scope); setSt(s); if (s.agreed) setFee(String(s.agreed)); // the agreed pay fills in
+                  } catch (e) { setErr(e instanceof Error ? e.message : "That didn't go through."); }
+                  setBusy(false);
+                }}>Sign up</button>
+              </div>
+            </div>}
             <div style={{ fontSize: 13, fontWeight: 700 }}>💵 Pay each model <span className="muted" style={{ fontWeight: 500 }}>· optional · you have {money(st.wallet)}</span>
               <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
                 <input value={fee} onChange={e => setFee(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" data-testid="biz-fee" placeholder="0" aria-label="Fee per model" style={{ width: 110, borderRadius: 12 }} />

@@ -559,6 +559,26 @@ export async function signUpPerson(userId: string, accountId: string, castingId:
   return bookApplicant(userId, String(appId), personName);
 }
 
+/** ➕ Sign a character up for one of your casting calls yourself (you talked her into it in the chat), and book her. */
+export async function signUpCharacter(userId: string, characterId: string, castingId: string, personName = ""): Promise<boolean> {
+  await ensure();
+  const [c] = await sql()`select id, closed_at, cancelled from pica_castings where id = ${castingId} and user_id = ${userId}`;
+  if (!c) throw new BizError("That casting call wasn't found.");
+  if (c.closed_at || c.cancelled) throw new BizError("That casting call is closed.");
+  const who = await getCharacterFor(userId, characterId).catch(() => null);
+  if (!who) throw new BizError("She wasn't found.");
+  const [have] = await sql()`select id, status from pica_casting_apps where casting_id = ${castingId} and user_id = ${userId} and character_id = ${characterId} order by created_at desc limit 1`.catch(() => []);
+  if (have?.status === "booked") throw new BizError(`${who.name} is already booked on that one.`);
+  let appId = "";
+  if (have && have.status !== "cancelled") {
+    appId = String(have.id);
+    await sql()`update pica_casting_apps set decision = 'yes', status = 'applied', reason = 'Talked into it in the chat' where id = ${appId}`;
+  } else {
+    appId = String((await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${castingId}, ${userId}, ${characterId}, 'yes', 'Talked into it in the chat') returning id`)[0].id);
+  }
+  return bookApplicant(userId, appId, personName); // women-only calls still turn a man away here
+}
+
 /** 💵 Pay a booked model the casting call's fee. */
 export async function payApplicant(userId: string, appId: string, personName = ""): Promise<number> {
   await ensure();
