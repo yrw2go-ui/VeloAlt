@@ -252,6 +252,12 @@ export async function createCasting(userId: string, input: CastIn, personName = 
   };
   if (!DAY_RE.test(call.day!) || Number.isNaN(Date.parse(call.day!))) throw new BizError("Pick the day of the shoot.");
   if (!TIME_RE.test(call.time!)) throw new BizError("Pick what time it starts.");
+  // 💵 Same title still open with a different pay: that's a price change — update the existing call, never a new one.
+  const [open] = await sql()`select id, post_id, fee from pica_castings where user_id = ${userId} and lower(title) = ${title.toLowerCase()} and closed_at is null and created_at > now() - interval '30 days' order by created_at desc limit 1`.catch(() => []);
+  if (open && Number(open.fee) !== call.fee) {
+    const r = await updateCastingFee(userId, String(open.id), call.fee, personName);
+    return { postId: String(open.post_id), castingId: String(open.id), signed: r.signed, passed: 0 };
+  }
   // Block duplicate casting posts (same title + pay + boldness within 24h — stops double-taps and repeats)
   const [dup] = await sql()`select id, post_id from pica_castings
     where user_id = ${userId}
