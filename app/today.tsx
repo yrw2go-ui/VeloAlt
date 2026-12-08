@@ -11,14 +11,14 @@ type Task = { id: string; text: string; due_date: string | null; done: boolean }
 type Out = { id: string; name: string; portrait_url: string | null; where: string; place: string; placeId: string; emoji: string; until: string; local: boolean };
 const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-type Ev = { id: string; source: "event" | "plan"; title: string; details: string; day: string; time: string; who: { id: string; name: string; portrait: string | null }[] };
+type Ev = { id: string; source: "event" | "plan"; title: string; details: string; day: string; time: string; who: { id: string; name: string; portrait: string | null }[]; shoot?: boolean };
 type EvForm = { id: string; source: "event" | "plan"; title: string; day: string; time: string; details: string; ids: string[]; orig: string };
 const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 const timeLabel = (t: string) => (t ? new Date(`2000-01-01T${t}:00`).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
 const formKey = (f: { title: string; day: string; time: string; details: string; ids: string[] }) => JSON.stringify([f.title.trim(), f.day, f.time, f.details.trim(), [...f.ids].sort()]);
 
 /** 📅 Everything coming up, soonest first: the events you add (with any characters in them) and the plans made in chat. */
-function Events({ refresh, onChat }: { refresh: number; onChat?: (id: string) => void }) {
+function Events({ refresh, onChat, onGroup }: { refresh: number; onChat?: (id: string) => void; onGroup?: (id: string) => void }) {
   const [evs, setEvs] = useState<Ev[] | null>(null);
   const [chars, setChars] = useState<{ id: string; name: string }[]>([]);
   const [form, setForm] = useState<EvForm | null>(null);
@@ -28,6 +28,13 @@ function Events({ refresh, onChat }: { refresh: number; onChat?: (id: string) =>
   const today = new Date().toLocaleDateString("en-CA");
   useEffect(() => { data<{ events: Ev[] }>("events.list", { today }).then(r => setEvs(r.events || [])).catch(() => setEvs([])); }, [refresh, tick, today]);
   useEffect(() => { api<{ characters: { id: string; name: string }[] }>("/api/characters", { action: "list" }).then(r => setChars((r.characters || []).map(c => ({ id: c.id, name: c.name })))).catch(() => {}); }, []);
+  // ▶ The shoot begins: everyone booked is brought together at the studio as a group.
+  const startShoot = async (e: Ev) => {
+    try {
+      const r = await data<{ groupId?: string; characterId?: string }>("events.start", { id: e.id });
+      if (r.groupId) onGroup?.(r.groupId); else if (r.characterId) onChat?.(r.characterId);
+    } catch (x) { void confirmAsk(x instanceof Error ? x.message : "Couldn't start it.", { yes: "OK" }); }
+  };
   const blank: EvForm = { id: "", source: "event", title: "", day: today, time: "", details: "", ids: [], orig: "" };
   const edit = (e: Ev) => { const f = { id: e.id, source: e.source, title: e.title, day: e.day, time: e.time, details: e.details, ids: e.who.map(w => w.id) }; setErr(""); setForm({ ...f, orig: formKey(f) }); };
   const save = async (ev: React.FormEvent) => {
@@ -103,6 +110,7 @@ function Events({ refresh, onChat }: { refresh: number; onChat?: (id: string) =>
               </div>
             )}
           </div>
+          {e.shoot && e.day <= today && <button className="btn" onClick={() => void startShoot(e)} data-testid="event-start" style={{ padding: "4px 12px", fontSize: 13 }}>▶ Start</button>}
           <button onClick={() => edit(e)} aria-label={`Edit ${e.title}`} data-testid="event-edit" style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: 16 }}>✏️</button>
           <button onClick={() => void del(e)} aria-label={`Delete ${e.title}`} style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: 16 }}>🗑️</button>
         </div>
@@ -111,7 +119,7 @@ function Events({ refresh, onChat }: { refresh: number; onChat?: (id: string) =>
   );
 }
 
-export default function Today({ refresh, onChat }: { refresh: number; onChat?: (characterId: string) => void }) {
+export default function Today({ refresh, onChat, onGroup }: { refresh: number; onChat?: (characterId: string) => void; onGroup?: (groupId: string) => void }) {
   const [rems, setRems] = useState<Reminder[] | null>(null);
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [draft, setDraft] = useState("");
