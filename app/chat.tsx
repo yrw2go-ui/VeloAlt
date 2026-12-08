@@ -307,6 +307,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   const studio = !!character && !scene && !!inPerson && /\bstudio\b/i.test(inPerson.place || "");
   const [studioShots, setStudioShots] = useState(0);
   const [studioSheet, setStudioSheet] = useState(false);
+  const [wrapUp, setWrapUp] = useState(false); // 🎬 the end of a shoot: post, pay, then leave
   const [askKeep, setAskKeep] = useState<StudioKeep>({ bg: true, attire: true, look: true });
   useEffect(() => {
     if (!studio || !cid) { setStudioShots(0); return; }
@@ -741,11 +742,13 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
           </div>
         </div>
       )}
+      {wrapUp && character && <ShootBizSheet scope={{ characterId: character.id }} onClose={() => setWrapUp(false)} onLeave={() => { setWrapUp(false); endTogether(); }} />}
       {character && !scene && inPerson && !atHome && (
         <div data-testid="inperson-banner" className="row" style={{ gap: 8, padding: "8px 14px", borderBottom: "1px solid var(--border)", background: "linear-gradient(90deg, rgba(16,185,129,.16), rgba(124,140,255,.12))", fontSize: 13 }}>
           <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>🧍 <b>Together in person</b>{inPerson.place ? <span className="muted"> · {inPerson.place}</span> : null}</span>
           {onGroup && others.length > 0 && <button className="ghost" onClick={() => setMeetSheet({ ids: [], place: inPerson.place, busy: false })} disabled={busy} data-testid="meetup-open" style={{ padding: "4px 10px", fontSize: 12 }}>👥 Meet up</button>}
-          <button className="ghost" onClick={endTogether} disabled={busy} data-testid="inperson-end" style={{ padding: "4px 10px", fontSize: 12 }}>Leave</button>
+          {studio && studioShots > 0 && <button className="ghost" onClick={() => setWrapUp(true)} data-testid="studio-wrap" style={{ padding: "4px 10px", fontSize: 12 }}>📸 Pay / post</button>}
+          <button className="ghost" onClick={() => (studio && studioShots > 0 ? setWrapUp(true) : endTogether())} disabled={busy} data-testid="inperson-end" style={{ padding: "4px 10px", fontSize: 12 }}>{studio && studioShots > 0 ? "Finish shoot" : "Leave"}</button>
         </div>
       )}
       {character && !scene && plans[0] && (
