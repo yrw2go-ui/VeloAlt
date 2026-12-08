@@ -864,7 +864,10 @@ export async function POST(req: NextRequest) {
           const [row] = await db`insert into velo_messages (user_id, role, content, character_id) values (${me}, 'assistant', ${content}, ${ch.id}) returning id`;
           return { id: String(row.id), role: "assistant", content };
         };
-        if (b.anyway !== true) {
+        // 📅 Already agreed: it's a plan she said yes to, or she's already at yours (home, or on shift at your place) — nothing to ask her.
+        const agreed = (b.planId ? !!(await db`select 1 from chat_plans where id = ${String(b.planId)} and user_id = ${me} and character_id = ${ch.id} and status = 'planned'`)[0] : false)
+          || await isHome(me, ch).catch(() => false) || await onTheClockAtMine(me, ch.id).catch(() => false);
+        if (b.anyway !== true && !agreed) {
           const [who] = await db`select adult_confirmed_at from users where id = ${me}`;
           const her: Answer = await canShe(me, ch, "person", b.timeZone, !!who?.adult_confirmed_at, luckOf(b)).catch(() => ({ ok: true }));
           if (!her.ok) return NextResponse.json({ no: her.say, marker: await hers(her.say) });
