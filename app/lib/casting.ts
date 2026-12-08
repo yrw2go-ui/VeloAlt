@@ -18,7 +18,40 @@ const ensure = () => (ready ??= (async () => {
   await sql()`alter table pica_casting_apps alter column character_id drop not null`;
   await sql()`alter table pica_casting_apps add column if not exists account_id uuid`;
   await sql()`alter table pica_castings add column if not exists slots int not null default 0`;
+  // One app per character / per account on a casting — stops duplicate signups
+  await sql()`create unique index if not exists pica_casting_apps_cast_char on pica_casting_apps (casting_id, character_id) where character_id is not null`.catch(() => {});
+  await sql()`create unique index if not exists pica_casting_apps_cast_acct on pica_casting_apps (casting_id, account_id) where account_id is not null`.catch(() => {});
 })().catch(() => { ready = null; }));
+
+/** Insert or update one applicant — never a second row for the same person on the same call. */
+async function upsertApp(
+  castingId: string,
+  userId: string,
+  who: { characterId?: string | null; accountId?: string | null },
+  decision: "yes" | "no",
+  reason: string,
+): Promise<"inserted" | "updated" | "skipped"> {
+  const charId = who.characterId || null;
+  const acctId = who.accountId || null;
+  if (!charId && !acctId) return "skipped";
+  const [existing] = charId
+    ? await sql()`select id, decision, status, paid from pica_casting_apps where casting_id = ${castingId} and character_id = ${charId} and user_id = ${userId}`.catch(() => [])
+    : await sql()`select id, decision, status, paid from pica_casting_apps where casting_id = ${castingId} and account_id = ${acctId} and user_id = ${userId}`.catch(() => []);
+  if (existing) {
+    // Never downgrade booked/paid; never create a second row
+    if (existing.status === "booked" || existing.paid) return "skipped";
+    await sql()`update pica_casting_apps set decision = ${decision}, reason = ${reason}, status = 'applied' where id = ${existing.id}`;
+    return "updated";
+  }
+  try {
+    if (charId) await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${castingId}, ${userId}, ${charId}, ${decision}, ${reason})`;
+    else await sql()`insert into pica_casting_apps (casting_id, user_id, account_id, decision, reason) values (${castingId}, ${userId}, ${acctId}, ${decision}, ${reason})`;
+    return "inserted";
+  } catch {
+    // Unique race — treat as already there
+    return "skipped";
+  }
+}
 
 // Keep in sync with BOLD in app/casting.tsx. High end is fully explicit — characters must understand that.
 export const BOLD_LABELS = [
@@ -48,8 +81,28 @@ const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 const clampSlots = (n: number) => Math.max(0, Math.min(8, Math.round(Number(n) || 0)));
 const maxBook = (slots: number) => (slots > 0 ? slots : 8);
 
-export type CastIn = { title: string; attire: string; details: string; fee: number; boldness: number; slots?: number };
+export type CastIn = { title: string; attire: string; details: string; fee: number; boldness: number; slots?: number; who?: "any" | "female" | "male" };
 export type CastTag = { id: string; title: string; attire: string; fee: number; boldness: number; slots: number; signed: number; booked: number };
+
+/** Who the listing is open to — explicit who field, or phrases like "females only" in the text. */
+export function wantedGender(c: { title?: string; attire?: string; details?: string; who?: string }): "any" | "female" | "male" {
+  if (c.who === "female" || c.who === "male") return c.who;
+  const s = `${c.title || ""} ${c.attire || ""} ${c.details || ""}`.toLowerCase();
+  if (/\b(females?\s+only|women\s+only|girls?\s+only|female\s+models?\s+only|looking\s+for\s+(a\s+)?(female|woman|girl)|women'?s?\s+(only|shoot)|no\s+men)\b/.test(s)) return "female";
+  if (/\b(males?\s+only|men\s+only|guys?\s+only|male\s+models?\s+only|looking\s+for\s+(a\s+)?(male|man|guy)|men'?s?\s+(only|shoot)|no\s+women)\b/.test(s)) return "male";
+  // Soft cues: "female models" without "only" still usually means women
+  if (/\bfemale\s+models?\b|\bwomen\s+models?\b|\bgirl\s+models?\b/.test(s) && !/\bmale|\bmen\b|\bguys?\b/.test(s)) return "female";
+  if (/\bmale\s+models?\b|\bmen\s+models?\b/.test(s) && !/\bfemale|\bwomen\b|\bgirls?\b/.test(s)) return "male";
+  return "any";
+}
+
+/** True if this character/account gender is allowed on the call. */
+export function genderOk(wanted: "any" | "female" | "male", gender?: string | null): boolean {
+  if (wanted === "any") return true;
+  const g = String(gender || "").toLowerCase();
+  if (!g) return wanted === "any"; // unknown → only open calls
+  return g === wanted;
+}
 
 /** How comfortable she is with a daring look, 0–10, from her own sliders. */
 export function comfortOf(traits: unknown): number {
@@ -157,11 +210,25 @@ export async function createCasting(userId: string, input: CastIn, personName = 
     fee: Math.max(0, Math.min(MAX_FEE, Math.round(Number(input.fee) || 0))),
     boldness: Math.max(0, Math.min(10, Math.round(Number(input.boldness) || 0))),
     slots: clampSlots(input.slots ?? 0),
+    who: input.who === "female" || input.who === "male" ? input.who : "any",
   };
+  // Block duplicate casting posts (same title + pay + boldness within 24h — stops double-taps and repeats)
+  const [dup] = await sql()`select id, post_id from pica_castings
+    where user_id = ${userId}
+      and lower(title) = ${title.toLowerCase()}
+      and fee = ${call.fee}
+      and boldness = ${call.boldness}
+      and created_at > now() - interval '24 hours'
+    order by created_at desc limit 1`.catch(() => []);
+  if (dup) throw new BizError("You already posted this casting call. Open the existing one instead of posting again.");
+
+  const who = wantedGender(call);
+  call.who = who;
   const agency = await studioName(userId);
   const explicit = boldNote(call.boldness);
   const mid = /^[0-9a-f-]{36}$/i.test(mediaId) ? mediaId : null;
-  const cap = captionFor(call, explicit);
+  const whoLine = who === "female" ? "Women only" : who === "male" ? "Men only" : "";
+  const cap = [captionFor(call, explicit), whoLine].filter(Boolean).join("\n");
   const [post] = await sql()`insert into pica_posts (user_id, author_id, kind, caption, photo, media_id, likes_target, seen_at) values (${userId}, null, ${mid ? "photo" : "text"}, ${cap.slice(0, 2100)}, '', ${mid}, ${80 + Math.floor(Math.random() * 400)}, now()) returning id`;
   await sql()`insert into pica_pro_posts (post_id, user_id, studio, models, paid) values (${post.id}, ${userId}, ${agency}, '{}'::text[], 0)`;
   const [row] = await sql()`insert into pica_castings (user_id, post_id, title, attire, details, fee, boldness, slots) values (${userId}, ${post.id}, ${call.title}, ${call.attire}, ${call.details}, ${call.fee}, ${call.boldness}, ${call.slots ?? 0}) returning id`;
@@ -170,6 +237,8 @@ export async function createCasting(userId: string, input: CastIn, personName = 
   let signed = 0;
   let responded = 0; // people who actually replied (yes or spoken no)
   await Promise.all(chars.map(async c => {
+    // Females-only / males-only listings: wrong gender never signs up (silent skip)
+    if (!genderOk(who, c.gender)) return;
     const openText = `${c.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${c.personality || ""} ${c.backstory || ""}`;
     const yes = wouldApply(c.traits, call, Math.random(), openText);
     // ~50% of rejections are silent: no AI call, no row — saves credits
@@ -211,8 +280,8 @@ ${explicit ? explicit + "\n" : ""}You decided to SIGN UP. Write what you'd messa
 }
 
 /**
- * 💵 Change pay after posting. Everyone who already answered reconsiders with the new fee
- * (booked/paid stay as they are; only applied/pass can flip).
+ * 💵 Change pay after posting. Only people who passed (or never said yes) reconsider.
+ * Anyone already signed up or booked stays in — no extra AI reply.
  */
 export async function updateCastingFee(userId: string, castingId: string, feeIn: number, personName = ""): Promise<{ fee: number; signed: number; changed: number }> {
   await ensure();
@@ -236,13 +305,13 @@ export async function updateCastingFee(userId: string, castingId: string, feeIn:
   const cap = captionFor(call, explicit);
   if (c.post_id) await sql()`update pica_posts set caption = ${cap.slice(0, 2100)} where id = ${c.post_id} and user_id = ${userId}`.catch(() => {});
 
-  // Reconsider only people not already booked/paid
+  // Reconsider only passers — signed-up / booked stay put
   const apps = await sql()`select id, character_id, account_id, decision, status, paid from pica_casting_apps where casting_id = ${c.id} and user_id = ${userId}`;
   let changed = 0;
   let signed = 0;
   for (const a of apps) {
-    if (a.status === "booked" || a.paid) {
-      if (a.decision === "yes") signed++;
+    if (a.status === "booked" || a.paid || a.decision === "yes") {
+      if (a.decision === "yes" || a.status === "booked") signed++;
       continue;
     }
     let yes = false;
@@ -299,11 +368,24 @@ export async function castingFor(userId: string, postId: string): Promise<{ cast
   await ensure();
   const [c] = await sql()`select id, title, attire, fee, boldness, slots from pica_castings where post_id = ${postId} and user_id = ${userId}`;
   if (!c) return null;
-  const rows = await sql()`select a.id, a.character_id, a.account_id, a.decision, a.reason, a.status, a.paid, coalesce(ch.name, ac.name) as name, coalesce(f.url, af.url) as portrait
+  // Booked first (always visible after refresh), then signed-up, then passed
+  const rows = await sql()`select a.id, a.character_id, a.account_id, a.decision, a.reason, a.status, a.paid, coalesce(ch.name, ac.name, 'Unknown') as name, coalesce(f.url, af.url) as portrait
     from pica_casting_apps a left join chat_characters ch on ch.id = a.character_id left join velo_files f on f.id = ch.portrait_file_id
       left join pica_accounts ac on ac.id = a.account_id left join velo_media am on am.id = ac.avatar_media_id left join velo_files af on af.id = am.file_id
-    where a.casting_id = ${c.id} and a.user_id = ${userId} order by (a.decision = 'yes') desc, name`;
-  const apps = rows.map(r => ({ id: String(r.id), characterId: r.character_id ? String(r.character_id) : null, accountId: r.account_id ? String(r.account_id) : null, name: String(r.name), portrait: r.portrait ? String(r.portrait) : null, decision: r.decision === "yes" ? "yes" as const : "no" as const, reason: String(r.reason || ""), status: String(r.status), paid: !!r.paid }));
+    where a.casting_id = ${c.id} and a.user_id = ${userId}
+    order by case when a.status = 'booked' then 0 when a.decision = 'yes' then 1 else 2 end, name`;
+  const apps = rows.map(r => ({
+    id: String(r.id),
+    characterId: r.character_id ? String(r.character_id) : null,
+    accountId: r.account_id ? String(r.account_id) : null,
+    name: String(r.name || "Unknown"),
+    portrait: r.portrait ? String(r.portrait) : null,
+    // Booked always counts as yes so they stay in the signed/booked lists after refresh
+    decision: (r.decision === "yes" || r.status === "booked") ? "yes" as const : "no" as const,
+    reason: String(r.reason || ""),
+    status: String(r.status || "applied"),
+    paid: !!r.paid,
+  }));
   const booked = apps.filter(a => a.status === "booked").length;
   return {
     casting: {
@@ -342,8 +424,10 @@ function replyAgreesSignup(text: string): boolean {
 export async function maybeSignUpFromChat(userId: string, characterId: string, userText: string, replyText: string): Promise<string | null> {
   await ensure();
   if (!userWantsSignup(userText) || !replyAgreesSignup(replyText)) return null;
+  const ch = await getCharacterFor(userId, characterId).catch(() => null);
+  if (!ch) return null;
 
-  // Most recent casting (last 14 days) she isn't already yes/booked on
+  // Most recent casting (last 14 days) they aren't already yes/booked on
   const [c] = await sql()`
     select c.id, c.title, c.attire, c.fee, c.boldness, c.details
     from pica_castings c
@@ -357,6 +441,8 @@ export async function maybeSignUpFromChat(userId: string, characterId: string, u
     order by c.created_at desc
     limit 1`.catch(() => []);
   if (!c) return null;
+  // Respect females-only / males-only
+  if (!genderOk(wantedGender({ title: String(c.title), attire: String(c.attire || ""), details: String(c.details || "") }), ch.gender)) return null;
 
   const reason = scrub(replyText.replace(/\s+/g, " ").trim()).slice(0, 220) || "Okay — I'm in.";
   const [existing] = await sql()`select id, decision from pica_casting_apps where casting_id = ${c.id} and character_id = ${characterId} and user_id = ${userId}`.catch(() => []);
