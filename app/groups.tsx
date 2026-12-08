@@ -702,7 +702,7 @@ function GroupPhotoSheet({ studio, group, members, name, brains, onClose, onMade
           <button type="button" onClick={() => setWithMe(v => !v)} aria-pressed={withMe} disabled={!withMe && full} data-testid="group-photo-me"
             style={{ ...chip(withMe), opacity: !withMe && full ? 0.5 : 1, padding: "6px 12px" }}>🙋 Me{withMe ? " ✓" : ""}</button>
         </div>
-        {ids.length > 1 && (
+        {!studio && ids.length > 1 && (
           <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <span className="muted" style={{ fontSize: 12 }}>📨 Sent by</span>
             {members.filter(c => ids.includes(c.id)).map(c => (
