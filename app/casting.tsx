@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { api } from "./lib/api";
 import { useBack } from "./lib/back";
-import { confirmAsk } from "./lib/dialog";
 
 const LOOKS = ["Swimwear", "Athletic / fitness", "Evening gown / formal", "Casual / streetwear", "Editorial / high fashion", "Business / corporate", "Other"];
-const BOLD = ["fully modest", "modest", "casual and covered", "everyday fashion", "fitted and stylish", "swimwear / athletic", "swimwear, a bit daring", "daring", "very daring", "bold", "boldest (still tasteful)"];
+// Keep in sync with BOLD_LABELS in app/lib/casting.ts — top end is explicit.
+const BOLD = ["fully modest", "modest", "casual and covered", "everyday fashion", "fitted and stylish", "swimwear / athletic", "swimwear, a bit daring", "daring", "very daring, partial nudity possible", "bold / nude possible", "boldest (explicit nudity and sexuality possible)"];
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 const FEES = [0, 250, 500, 1000];
 
@@ -15,7 +15,7 @@ const card = { width: "100%", maxWidth: 560, maxHeight: "92dvh", overflowY: "aut
 const logo = { borderRadius: "50%" } as const;
 
 /** 📣 Write the casting call and post it. */
-export function CastingSheet({ onClose, onPosted, pic }: { onClose: () => void; onPosted: (postId: string) => void; pic?: { mediaId: string; url: string } }) {
+export function CastingSheet({ onClose, onPosted }: { onClose: () => void; onPosted: (postId: string) => void }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [title, setTitle] = useState("");
   const [look, setLook] = useState(LOOKS[0]);
@@ -28,17 +28,7 @@ export function CastingSheet({ onClose, onPosted, pic }: { onClose: () => void; 
   const [done, setDone] = useState<{ postId: string; signed: number; passed: number } | null>(null);
   const post = async () => {
     setBusy(true); setErr("");
-    try {
-      const body = { action: "casting.create", title, attire: look === "Other" ? other : look, details, fee: Number(fee) || 0, boldness: bold, ...(pic ? { mediaId: pic.mediaId } : {}) };
-      let r = await api<{ posted?: boolean; answers?: { id: string; name: string; ok: boolean; line: string }[]; postId: string; signed: number; passed: number }>("/api/pica", body);
-      if (r.posted === false) {
-        // 🙋 She said no to her picture going up. You can still post it — it can hurt her trust and happiness.
-        const no = (r.answers || []).filter(a => !a.ok);
-        if (!(await confirmAsk(`${no.map(a => a.name).join(", ")} said no: "${no[0]?.line || ""}" If you post it anyway it can really hurt ${no.length > 1 ? "their" : "her"} trust and happiness — some won't mind, some will, depending on the picture. Post it anyway?`, { yes: "Post anyway", danger: true }))) { setBusy(false); return; }
-        r = await api("/api/pica", { ...body, overrideIds: no.map(a => a.id), theirLines: Object.fromEntries(no.map(a => [a.id, a.line])) });
-      }
-      setDone(r);
-    }
+    try { setDone(await api<{ postId: string; signed: number; passed: number }>("/api/pica", { action: "casting.create", title, attire: look === "Other" ? other : look, details, fee: Number(fee) || 0, boldness: bold })); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't post it."); }
     setBusy(false);
   };
@@ -57,7 +47,6 @@ export function CastingSheet({ onClose, onPosted, pic }: { onClose: () => void; 
           </>
         ) : (
           <>
-            {pic && <div className="row" style={{ gap: 10, fontSize: 13 }}>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={pic.url} alt="Example look" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10 }} /><span className="muted">This picture goes on the post as the example look.</span></div>}
             <input value={title} onChange={e => setTitle(e.target.value)} maxLength={100} data-testid="casting-title" placeholder="e.g. Swimsuit magazine cover shoot" aria-label="Casting call title" style={{ borderRadius: 12 }} />
             <label style={{ fontSize: 13, fontWeight: 700 }}>Attire
               <select value={look} onChange={e => setLook(e.target.value)} data-testid="casting-look" style={{ marginTop: 4, display: "block", width: "100%" }}>
@@ -67,7 +56,7 @@ export function CastingSheet({ onClose, onPosted, pic }: { onClose: () => void; 
             {look === "Other" && <input value={other} onChange={e => setOther(e.target.value)} maxLength={80} placeholder="What will they wear?" aria-label="Attire" style={{ borderRadius: 12 }} />}
             <label style={{ fontSize: 13, fontWeight: 700 }}>How daring is the look? <span className="muted" style={{ fontWeight: 500 }}>· {BOLD[bold]}</span>
               <input type="range" min={0} max={10} value={bold} onChange={e => setBold(Number(e.target.value))} data-testid="casting-bold" style={{ width: "100%", marginTop: 4 }} />
-              <span className="muted" style={{ fontWeight: 500, fontSize: 11 }}>Each of them decides from her own personality — a bolder look means fewer say yes.</span>
+              <span className="muted" style={{ fontWeight: 500, fontSize: 11 }}>Each of them decides from her own personality — a bolder look means fewer say yes. At the top end, the shoot can be fully explicit (nudity / sexual content).</span>
             </label>
             <textarea value={details} onChange={e => setDetails(e.target.value)} rows={3} maxLength={600} data-testid="casting-details" placeholder="What's the shoot, where, when, what you're looking for…" style={{ resize: "vertical", borderRadius: 12 }} />
             <div style={{ fontSize: 13, fontWeight: 700 }}>💵 Pay per model
