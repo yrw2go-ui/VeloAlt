@@ -4,7 +4,7 @@ import { duePlans, setPlanStatus, planNow, planLater, arriving } from "../../lib
 import { readyIntros, acceptIntro, introWords, declineIntro, IntroError } from "../../lib/intros";
 import { peekAt, draftPeek, draftIcu } from "../../lib/peek";
 import { studioVisitor } from "../../lib/studioVisit";
-import { studioName, payModels, postShoot, BizError } from "../../lib/shootBiz";
+import { studioName, payModels, postShoot, BizError, agreedAmount } from "../../lib/shootBiz";
 import { getGroup as getGroupFor } from "../../lib/groups";
 import { walletFor } from "../../lib/giftsDb";
 import { groupStudio, studioFor, shotsOf, studioRef, recordShot, studioDraft, keepFrom } from "../../lib/studio";
@@ -738,7 +738,7 @@ export async function POST(req: NextRequest) {
         const shots = (await shotsOf(me, key, session)).filter(s => s.mediaId && s.url);
         if (b.action === "studio.biz.state") {
           const wallet = await walletFor(me);
-          return NextResponse.json({ studio: await studioName(me), wallet, models, shots: shots.map(s => ({ n: s.n, mediaId: s.mediaId, url: s.url, description: s.description })) });
+          return NextResponse.json({ studio: await studioName(me), wallet, agreed: await agreedAmount(me, models.map(m => m.id)), models, shots: shots.map(s => ({ n: s.n, mediaId: s.mediaId, url: s.url, description: s.description })) });
         }
         const [u4] = await db`select name from users where id = ${me}`;
         const pick = new Set((Array.isArray(b.modelIds) ? b.modelIds : []).map(String));
