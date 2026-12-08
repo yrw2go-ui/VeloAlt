@@ -135,8 +135,9 @@ ${explicit ? explicit + "\n" : ""}${publicNote ? publicNote + "\n" : ""}You have
   return scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
 }
 
-const say = (userId: string, characterId: string, content: string) =>
-  sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'user', ${content.slice(0, 1500)}, ${characterId})`;
+/** Land a line in her chat. Use assistant for HER words so the brain treats them as hers. */
+const say = (userId: string, characterId: string, role: "user" | "assistant", content: string) =>
+  sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, ${role}, ${content.slice(0, 1500)}, ${characterId})`;
 
 function captionFor(call: CastIn, explicit: string): string {
   const need = call.slots && call.slots > 0 ? `Need: ${call.slots} model${call.slots === 1 ? "" : "s"}` : "";
@@ -178,7 +179,9 @@ export async function createCasting(userId: string, input: CastIn, personName = 
     responded++;
     if (yes) {
       signed++;
-      await say(userId, c.id, `📣 You saw ${agency}'s casting call on Pica — "${call.title}" (look: ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness]}; pay: ${call.fee ? money(call.fee) : "none"}). ${explicit ? explicit + " " : ""}You signed up for it knowing what the look level means. ${personName || "They"} runs the agency, and you don't know yet whether you're booked. You said: "${reason}"`);
+      // Context as user + HER own signup line as assistant so the brain owns the decision
+      await say(userId, c.id, "user", `📣 Casting call from ${agency} on Pica: "${call.title}" — look: ${call.attire || "not specified"} (${BOLD_LABELS[call.boldness]}); pay: ${call.fee ? money(call.fee) : "none"}. ${explicit ? explicit + " " : ""}${personName || "They"} runs the agency. You chose to sign up. Reply as yourself.`);
+      await say(userId, c.id, "assistant", reason);
     }
   }));
   const accts = await sql()`select id, name, bio, personality, traits from pica_accounts where user_id = ${userId} and character_id is null order by random() limit 6`.catch(() => []);
@@ -256,11 +259,14 @@ export async function updateCastingFee(userId: string, castingId: string, feeIn:
         reason = plain(false, call.boldness);
       }
       if (yes && a.decision !== "yes") {
-        await say(userId, ch.id, `📣 ${agency} updated the pay on "${call.title}" to ${fee ? money(fee) : "unpaid"}. You reconsidered and signed up. You said: "${reason}"`);
+        await say(userId, ch.id, "user", `📣 ${agency} updated the pay on "${call.title}" to ${fee ? money(fee) : "unpaid"}. You reconsidered and signed up.`);
+        await say(userId, ch.id, "assistant", reason);
       } else if (!yes && a.decision === "yes") {
-        await say(userId, ch.id, `📣 ${agency} updated the pay on "${call.title}" to ${fee ? money(fee) : "unpaid"}. You reconsidered and decided to pass. You said: "${reason}"`);
+        await say(userId, ch.id, "user", `📣 ${agency} updated the pay on "${call.title}" to ${fee ? money(fee) : "unpaid"}. You reconsidered and decided to pass.`);
+        await say(userId, ch.id, "assistant", reason);
       } else if (yes) {
-        await say(userId, ch.id, `📣 ${agency} updated the pay on "${call.title}" to ${fee ? money(fee) : "unpaid"}. You're still in. You said: "${reason}"`);
+        await say(userId, ch.id, "user", `📣 ${agency} updated the pay on "${call.title}" to ${fee ? money(fee) : "unpaid"}. You're still signed up.`);
+        await say(userId, ch.id, "assistant", reason);
       }
     } else if (a.account_id) {
       const [ac] = await sql()`select id, name, bio, personality, traits from pica_accounts where id = ${a.account_id} and user_id = ${userId}`.catch(() => []);
@@ -332,7 +338,8 @@ export async function bookApplicant(userId: string, appId: string, personName = 
     await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${upd.account_id}, 'assistant', ${`Just saw I'm booked for "${c?.title}"${Number(c?.fee) ? ` — ${money(Number(c.fee))}` : ""}! So excited. When do you want me?`})`.catch(() => {});
     return true;
   }
-  await say(userId, String(upd.character_id), `📣 You're booked! ${personName || "They"} picked you for "${c?.title}" at ${await studioName(userId)}${Number(c?.fee) ? ` — it pays ${money(Number(c.fee))}` : ""}. ${explicit ? explicit + " " : ""}React the way you really would.`);
+  // Remind them they already signed up, then that they were booked — so they don't deny the signup
+  await say(userId, String(upd.character_id), "user", `📣 You're booked. You already signed up for "${c?.title}" at ${await studioName(userId)}${Number(c?.fee) ? ` (${money(Number(c.fee))})` : ""}, and ${personName || "they"} just picked you. ${explicit ? explicit + " " : ""}This is real — you applied and got the job. React the way you really would.`);
   return true;
 }
 
