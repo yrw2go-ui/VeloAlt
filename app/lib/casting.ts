@@ -18,7 +18,29 @@ const ensure = () => (ready ??= (async () => {
   await sql()`alter table pica_casting_apps add column if not exists account_id uuid`;
 })().catch(() => { ready = null; }));
 
-export const BOLD_LABELS = ["fully modest", "modest", "casual and covered", "everyday fashion", "fitted and stylish", "swimwear / athletic", "swimwear, a bit daring", "daring", "very daring, part nudity possible", "bold", "boldest (explicit sex possible)"];
+// Keep in sync with BOLD in app/casting.tsx. High end is fully explicit — characters must understand that.
+export const BOLD_LABELS = [
+  "fully modest",
+  "modest",
+  "casual and covered",
+  "everyday fashion",
+  "fitted and stylish",
+  "swimwear / athletic",
+  "swimwear, a bit daring",
+  "daring",
+  "very daring, partial nudity possible",
+  "bold / nude possible",
+  "boldest (explicit nudity and sexuality possible)",
+];
+
+/** Plain-language note for high boldness so models know what they are agreeing to. */
+function boldNote(boldness: number): string {
+  if (boldness >= 10) return "This shoot is EXPLICIT: full nudity and sexual content are on the table. Anyone who signs up is agreeing to that.";
+  if (boldness >= 9) return "This shoot may include full nudity. Anyone who signs up is agreeing that nude photos are possible.";
+  if (boldness >= 8) return "This shoot may include partial nudity. Anyone who signs up is aware of that.";
+  return "";
+}
+
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 export type CastIn = { title: string; attire: string; details: string; fee: number; boldness: number };
@@ -33,19 +55,22 @@ export function comfortOf(traits: unknown): number {
 /** Would she sign up? Her comfort against how daring it is, plus what it pays and how much she wants to please you — with a little chance in it. */
 export function wouldApply(traits: unknown, c: { fee: number; boldness: number }, roll = Math.random()): boolean {
   const t = cleanTraits(traits);
-  const money = c.fee >= 1000 ? 3 : c.fee >= 500 ? 2 : c.fee >= 250 ? 1 : c.fee > 0 ? 0.5 : 0;
-  const score = comfortOf(traits) - c.boldness + money + (t.love >= 7 ? 1 : 0) + (t.submissive >= 7 ? 1 : 0) + (roll * 3 - 1.5);
+  const moneyBoost = c.fee >= 1000 ? 3 : c.fee >= 500 ? 2 : c.fee >= 250 ? 1 : c.fee > 0 ? 0.5 : 0;
+  // Explicit end of the scale needs higher suggestive comfort
+  const explicitGate = c.boldness >= 10 ? (t.suggestive < 5 ? -4 : 0) : c.boldness >= 9 ? (t.suggestive < 4 ? -3 : 0) : c.boldness >= 8 ? (t.suggestive < 3 ? -2 : 0) : 0;
+  const score = comfortOf(traits) - c.boldness + moneyBoost + (t.love >= 7 ? 1 : 0) + (t.submissive >= 7 ? 1 : 0) + explicitGate + (roll * 3 - 1.5);
   return score >= -1;
 }
 
 const plain = (yes: boolean, boldness: number) => yes
-  ? ["I'm in 🙂", "Count me in!", "Sounds fun — sign me up."][Math.floor(Math.random() * 3)]
+  ? [boldness >= 9 ? "I'm in — I know it's explicit and I'm fine with that." : "I'm in 🙂", "Count me in!", "Sounds fun — sign me up."][Math.floor(Math.random() * 3)]
   : boldness >= 6 ? ["That's more than I'm comfortable with, sorry.", "Not my thing — pass.", "Hard no on that look 🙈"][Math.floor(Math.random() * 3)] : ["Not for me this time.", "I'll pass on this one.", "Can't make it work, sorry."][Math.floor(Math.random() * 3)];
 
 async function reasonFor(c: Character, yes: boolean, call: CastIn, agency: string, who: string): Promise<string> {
+  const explicit = boldNote(call.boldness);
   const raw = await writeText(await brainForCharacter(c.id), `You are ${c.name}. ${c.personality || ""}
-You just saw a casting call from ${agency}, the modeling agency run by ${who || "someone you know"}: "${call.title}" — the look is ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness] || ""}, and it pays ${call.fee ? money(call.fee) : "nothing"}.
-You have decided to ${yes ? "SIGN UP for it" : "PASS on it"}. Write what you would say about it in ONE short line (under 140 characters), in your own voice and the way you really text — ${yes ? "excited, nervous, cheeky, professional or about the money, whatever fits you" : "polite, blunt, embarrassed or joking, whatever fits you"}. No quotation marks, no stock phrases. Output only the line.`,
+You just saw a casting call from ${agency}, the modeling agency run by ${who || "someone you know"}: "${call.title}" — the look is ${call.attire || "not specified"}, rated ${BOLD_LABELS[call.boldness] || ""}, and it pays ${call.fee ? money(call.fee) : "nothing"}.
+${explicit ? explicit + "\n" : ""}You have decided to ${yes ? "SIGN UP for it" : "PASS on it"}. Write what you would say about it in ONE short line (under 140 characters), in your own voice and the way you really text — ${yes ? "excited, nervous, cheeky, professional or about the money, whatever fits you" : "polite, blunt, embarrassed or joking, whatever fits you"}. If the shoot is explicit and you signed up, it is fine to acknowledge that you know what you are agreeing to. No quotation marks, no stock phrases. Output only the line.`,
     "Write your line.", 80, { ms: 15_000 }).catch(() => "");
   return scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
 }
@@ -54,15 +79,16 @@ const say = (userId: string, characterId: string, content: string) =>
   sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'user', ${content.slice(0, 1500)}, ${characterId})`;
 
 /** 📣 Post the casting call to Pica under your agency, and let each character decide. */
-export async function createCasting(userId: string, input: CastIn, personName = "", mediaId = ""): Promise<{ postId: string; castingId: string; signed: number; passed: number }> {
+export async function createCasting(userId: string, input: CastIn, personName = ""): Promise<{ postId: string; castingId: string; signed: number; passed: number }> {
   await ensure();
   const title = scrub(input.title).replace(/\s+/g, " ").trim().slice(0, 100);
   if (title.length < 3) throw new BizError("Give the casting call a title.");
   const call: CastIn = { title, attire: scrub(input.attire).replace(/\s+/g, " ").trim().slice(0, 80), details: scrub(input.details).trim().slice(0, 600),
     fee: Math.max(0, Math.min(MAX_FEE, Math.round(Number(input.fee) || 0))), boldness: Math.max(0, Math.min(10, Math.round(Number(input.boldness) || 0))) };
   const agency = await studioName(userId);
-  const cap = [`📣 CASTING CALL — ${call.title}`, call.attire && `Look: ${call.attire} (${BOLD_LABELS[call.boldness]})`, `Pay: ${call.fee ? `${money(call.fee)} per model` : "unpaid"}`, call.details].filter(Boolean).join("\n");
-  const [post] = await sql()`insert into pica_posts (user_id, author_id, kind, caption, photo, media_id, likes_target, seen_at) values (${userId}, null, ${mediaId ? 'image' : 'text'}, ${cap.slice(0, 2100)}, '', ${mediaId || null}, ${80 + Math.floor(Math.random() * 400)}, now()) returning id`;
+  const explicit = boldNote(call.boldness);
+  const cap = [`📣 CASTING CALL — ${call.title}`, call.attire && `Look: ${call.attire} (${BOLD_LABELS[call.boldness]})`, explicit, `Pay: ${call.fee ? `${money(call.fee)} per model` : "unpaid"}`, call.details].filter(Boolean).join("\n");
+  const [post] = await sql()`insert into pica_posts (user_id, author_id, kind, caption, photo, media_id, likes_target, seen_at) values (${userId}, null, 'text', ${cap.slice(0, 2100)}, '', null, ${80 + Math.floor(Math.random() * 400)}, now()) returning id`;
   await sql()`insert into pica_pro_posts (post_id, user_id, studio, models, paid) values (${post.id}, ${userId}, ${agency}, '{}'::text[], 0)`;
   const [row] = await sql()`insert into pica_castings (user_id, post_id, title, attire, details, fee, boldness) values (${userId}, ${post.id}, ${call.title}, ${call.attire}, ${call.details}, ${call.fee}, ${call.boldness}) returning id`;
   // Everyone of yours who could see it decides — up to a dozen, so it stays quick.
@@ -75,7 +101,7 @@ export async function createCasting(userId: string, input: CastIn, personName = 
     await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${row.id}, ${userId}, ${c.id}, ${yes ? "yes" : "no"}, ${reason})`;
     if (yes) {
       signed++;
-      await say(userId, c.id, `📣 You saw ${agency}'s casting call on Pica — "${call.title}" (look: ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness]}; pay: ${call.fee ? money(call.fee) : "none"}) — and you signed up for it. ${personName || "They"} runs the agency, and you don't know yet whether you're booked. You said: "${reason}"`);
+      await say(userId, c.id, `📣 You saw ${agency}'s casting call on Pica — "${call.title}" (look: ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness]}; pay: ${call.fee ? money(call.fee) : "none"}). ${explicit ? explicit + " " : ""}You signed up for it knowing what the look level means. ${personName || "They"} runs the agency, and you don't know yet whether you're booked. You said: "${reason}"`);
     }
   }));
   // 🌐 Pica people (accounts that aren't one of your characters yet) answer too — up to six, deciding the same way.
@@ -84,7 +110,8 @@ export async function createCasting(userId: string, input: CastIn, personName = 
   await Promise.all(accts.map(async a => {
     const yes = wouldApply(a.traits, call);
     const raw = await writeText(await brainFor(userId), `You are ${a.name}, a regular person on a photo-sharing app. ${a.personality || a.bio || ""}
-You just saw a casting call from ${agency}, a modeling agency: "${call.title}" — the look is ${call.attire || "not specified"}, ${BOLD_LABELS[call.boldness]}, paying ${call.fee ? money(call.fee) : "nothing"}. You decided to ${yes ? "SIGN UP" : "PASS"}. Write what you'd message the agency in ONE short line (under 140 characters), in your own voice. No quotation marks. Output only the line.`,
+You just saw a casting call from ${agency}, a modeling agency: "${call.title}" — the look is ${call.attire || "not specified"}, rated ${BOLD_LABELS[call.boldness]}, paying ${call.fee ? money(call.fee) : "nothing"}.
+${explicit ? explicit + "\n" : ""}You decided to ${yes ? "SIGN UP" : "PASS"}. Write what you'd message the agency in ONE short line (under 140 characters), in your own voice. No quotation marks. Output only the line.`,
       "Write your line.", 80, { ms: 15_000 }).catch(() => "");
     const reason = scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
     await sql()`insert into pica_casting_apps (casting_id, user_id, account_id, decision, reason) values (${row.id}, ${userId}, ${a.id}, ${yes ? "yes" : "no"}, ${reason})`;
@@ -116,12 +143,13 @@ export async function bookApplicant(userId: string, appId: string, personName = 
   await ensure();
   const [a] = await sql()`update pica_casting_apps set status = 'booked' where id = ${appId} and user_id = ${userId} and decision = 'yes' and status = 'applied' returning character_id, account_id, casting_id`;
   if (!a) return false;
-  const [c] = await sql()`select title, fee from pica_castings where id = ${a.casting_id}`;
+  const [c] = await sql()`select title, fee, boldness from pica_castings where id = ${a.casting_id}`;
+  const explicit = boldNote(Number(c?.boldness) || 0);
   if (!a.character_id) {
     await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.account_id}, 'assistant', ${`Just saw I'm booked for "${c?.title}"${Number(c?.fee) ? ` — ${money(Number(c.fee))}` : ""}! So excited. When do you want me?`})`.catch(() => {});
     return true;
   }
-  await say(userId, String(a.character_id), `📣 You're booked! ${personName || "They"} picked you for "${c?.title}" at ${await studioName(userId)}${Number(c?.fee) ? ` — it pays ${money(Number(c.fee))}` : ""}. React the way you really would.`);
+  await say(userId, String(a.character_id), `📣 You're booked! ${personName || "They"} picked you for "${c?.title}" at ${await studioName(userId)}${Number(c?.fee) ? ` — it pays ${money(Number(c.fee))}` : ""}. ${explicit ? explicit + " " : ""}React the way you really would.`);
   return true;
 }
 
