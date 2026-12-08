@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./lib/api";
 import { useBack } from "./lib/back";
+import { confirmAsk } from "./lib/dialog";
 
 const LOOKS = ["Swimwear", "Athletic / fitness", "Evening gown / formal", "Casual / streetwear", "Editorial / high fashion", "Business / corporate", "Other"];
 const BOLD = ["fully modest", "modest", "casual and covered", "everyday fashion", "fitted and stylish", "swimwear / athletic", "swimwear, a bit daring", "daring", "very daring", "bold", "boldest (still tasteful)"];
@@ -14,7 +15,7 @@ const card = { width: "100%", maxWidth: 560, maxHeight: "92dvh", overflowY: "aut
 const logo = { borderRadius: "50%" } as const;
 
 /** 📣 Write the casting call and post it. */
-export function CastingSheet({ onClose, onPosted }: { onClose: () => void; onPosted: (postId: string) => void }) {
+export function CastingSheet({ onClose, onPosted, pic }: { onClose: () => void; onPosted: (postId: string) => void; pic?: { mediaId: string; url: string } }) {
   useBack(true, onClose); // the phone's back button closes this, one step at a time
   const [title, setTitle] = useState("");
   const [look, setLook] = useState(LOOKS[0]);
@@ -27,7 +28,17 @@ export function CastingSheet({ onClose, onPosted }: { onClose: () => void; onPos
   const [done, setDone] = useState<{ postId: string; signed: number; passed: number } | null>(null);
   const post = async () => {
     setBusy(true); setErr("");
-    try { setDone(await api<{ postId: string; signed: number; passed: number }>("/api/pica", { action: "casting.create", title, attire: look === "Other" ? other : look, details, fee: Number(fee) || 0, boldness: bold })); }
+    try {
+      const body = { action: "casting.create", title, attire: look === "Other" ? other : look, details, fee: Number(fee) || 0, boldness: bold, ...(pic ? { mediaId: pic.mediaId } : {}) };
+      let r = await api<{ posted?: boolean; answers?: { id: string; name: string; ok: boolean; line: string }[]; postId: string; signed: number; passed: number }>("/api/pica", body);
+      if (r.posted === false) {
+        // 🙋 She said no to her picture going up. You can still post it — it can hurt her trust and happiness.
+        const no = (r.answers || []).filter(a => !a.ok);
+        if (!(await confirmAsk(`${no.map(a => a.name).join(", ")} said no: "${no[0]?.line || ""}" If you post it anyway it can really hurt ${no.length > 1 ? "their" : "her"} trust and happiness — some won't mind, some will, depending on the picture. Post it anyway?`, { yes: "Post anyway", danger: true }))) { setBusy(false); return; }
+        r = await api("/api/pica", { ...body, overrideIds: no.map(a => a.id), theirLines: Object.fromEntries(no.map(a => [a.id, a.line])) });
+      }
+      setDone(r);
+    }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't post it."); }
     setBusy(false);
   };
@@ -46,6 +57,7 @@ export function CastingSheet({ onClose, onPosted }: { onClose: () => void; onPos
           </>
         ) : (
           <>
+            {pic && <div className="row" style={{ gap: 10, fontSize: 13 }}>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={pic.url} alt="Example look" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10 }} /><span className="muted">This picture goes on the post as the example look.</span></div>}
             <input value={title} onChange={e => setTitle(e.target.value)} maxLength={100} data-testid="casting-title" placeholder="e.g. Swimsuit magazine cover shoot" aria-label="Casting call title" style={{ borderRadius: 12 }} />
             <label style={{ fontSize: 13, fontWeight: 700 }}>Attire
               <select value={look} onChange={e => setLook(e.target.value)} data-testid="casting-look" style={{ marginTop: 4, display: "block", width: "100%" }}>
