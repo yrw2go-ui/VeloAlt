@@ -62,6 +62,7 @@ import { mediaMood, allowsSuggestive } from "./traits";
 import { CHARACTER_ZONES } from "./states";
 import { atlasBrain, brainProvider, type ChatModel } from "./models";
 import { brainOrder } from "./pickBrain";
+import { claudeVersion } from "./claudeVersions";
 import { oaChat, toOaTools, ProviderError, type OaMessage } from "./openai";
 import { PLAN_TOOL, runPlanTool, plansNote } from "./plans";
 import { PROMISE_TOOL, runPromiseTool, promisesNote } from "./promises";
@@ -509,7 +510,9 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
   // if they switched one on. Nothing else: Claude is used when Claude is what they picked.
   // The ONE exception is a message with an attachment: only Claude can open a file here, so
   // that message goes to Claude whatever is picked.
-  const order = brainOrder(u?.chat_model, u?.backup_brain);
+  // 🅰️ A character pinned to a Claude version (Haiku / Sonnet / Opus) is always answered by that Claude, whatever Velo uses.
+  const pinned = ch ? claudeVersion(ch.brain) : null;
+  const order = pinned ? ["claude"] : brainOrder(u?.chat_model, u?.backup_brain);
   const herChain = attached ? [] : order.map(brainProvider).filter((p): p is NonNullable<typeof p> => !!p);
   const herBrain = herChain[0] || null;
   // 🅰️ May Claude write this one? Only if they picked it, it's their backup, or there's a file.
@@ -608,9 +611,9 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
   if (!claudeOk && !answered && opts.noFallback) throw new BrainDown();
   for (let round = 0; claudeOk && !answered && round < (tools ? 6 : 1); round++) {
     const res = await client.messages.create({
-      model: process.env.VELO_MODEL!,
+      model: pinned?.model || process.env.VELO_MODEL!,
       max_tokens: maxTokens,
-      output_config: { effort: "low" },
+      ...(pinned && !pinned.effort ? {} : { output_config: { effort: "low" as const } }),
       system,
       ...(tools ? { tools } : {}),
       messages,
