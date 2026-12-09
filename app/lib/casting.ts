@@ -115,6 +115,11 @@ export function clashOf(w: Work, day?: string, time?: string): "work" | "class" 
   return null;
 }
 
+/** ✈️ Someone who doesn't live nearby only signs up for a shoot that pays enough to fly in for. */
+export const FLY_IN_FEE = 2000;
+export const isFar = (c: { local?: boolean; live_in?: boolean; neighbor?: boolean }) => !c.local && !c.live_in && !c.neighbor;
+const FLY_NOTE = " You don't live nearby, so you'd fly into town for it — and it's the pay that makes that worth it; say so in your own way.";
+
 /** 🗓️ Can she make it? "work" / "class" = it clashes (she'd have to call off or skip), "away" = out of town. */
 async function conflictFor(userId: string, c: Character, call: CastIn): Promise<"work" | "class" | "away" | null> {
   const gone = await awayFor(userId, c.id).catch(() => null);
@@ -221,14 +226,14 @@ const plain = (yes: boolean, boldness: number) => yes
   ? [boldness >= 9 ? "I'm in — I know it's explicit and I'm fine with that." : "I'm in 🙂", "Count me in!", "Sounds fun — sign me up."][Math.floor(Math.random() * 3)]
   : boldness >= 6 ? ["That's more than I'm comfortable with, sorry.", "Not my thing — pass.", "Hard no on that look 🙈"][Math.floor(Math.random() * 3)] : ["Not for me this time.", "I'll pass on this one.", "Can't make it work, sorry."][Math.floor(Math.random() * 3)];
 
-async function reasonFor(c: Character, yes: boolean, call: CastIn, agency: string, who: string, clash: "work" | "class" | "away" | null = null): Promise<string> {
+async function reasonFor(c: Character, yes: boolean, call: CastIn, agency: string, who: string, clash: "work" | "class" | "away" | null = null, flying = false): Promise<string> {
   const explicit = boldNote(call.boldness);
   const publicNote = call.boldness >= 8
     ? "This will be posted publicly on Picagram. Most people hesitate about public explicit work unless the pay is high or they already do adult content."
     : "";
   const raw = await writeText(await brainForCharacter(c.id), `You are ${c.name}. ${c.personality || ""}
 You just saw a casting call from ${agency}, the modeling agency run by ${who || "someone you know"}: "${call.title}" — the look is ${call.attire || "not specified"}, rated ${BOLD_LABELS[call.boldness] || ""}, and it pays ${call.fee ? money(call.fee) : "nothing"}. The shoot is ${whenText(call.day, call.time)}.${clash === "work" ? " That is during your work shift." : clash === "class" ? " That is during your class." : clash === "away" ? " You're out of town then." : ""}
-${explicit ? explicit + "\n" : ""}${publicNote ? publicNote + "\n" : ""}You have decided to ${yes ? `SIGN UP for it${clash === "work" ? " — you'd call off work for it, and you say so" : clash === "class" ? " — you'd skip class for it, and you say so" : ""}` : `PASS on it${clash === "work" ? " (you can't get out of work)" : clash === "class" ? " (you can't miss class)" : clash === "away" ? " (you're away)" : ""}`}. Write what you would say about it in ONE short line (under 140 characters), in your own voice and the way you really text — ${yes ? "excited, nervous, cheeky, professional or about the money, whatever fits you" : "polite, blunt, embarrassed or joking — hesitation about public/explicit is normal"}. If the shoot is explicit and you signed up, it is fine to acknowledge that you know what you are agreeing to. No quotation marks, no stock phrases. Output only the line.`,
+${explicit ? explicit + "\n" : ""}${publicNote ? publicNote + "\n" : ""}${flying ? FLY_NOTE.trim() + "\n" : ""}You have decided to ${yes ? `SIGN UP for it${clash === "work" ? " — you'd call off work for it, and you say so" : clash === "class" ? " — you'd skip class for it, and you say so" : ""}` : `PASS on it${clash === "work" ? " (you can't get out of work)" : clash === "class" ? " (you can't miss class)" : clash === "away" ? " (you're away)" : ""}`}. Write what you would say about it in ONE short line (under 140 characters), in your own voice and the way you really text — ${yes ? "excited, nervous, cheeky, professional or about the money, whatever fits you" : "polite, blunt, embarrassed or joking — hesitation about public/explicit is normal"}. If the shoot is explicit and you signed up, it is fine to acknowledge that you know what you are agreeing to. No quotation marks, no stock phrases. Output only the line.`,
     "Write your line.", 80, { ms: 15_000 }).catch(() => "");
   return scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 220) || plain(yes, call.boldness);
 }
@@ -294,18 +299,22 @@ export async function createCasting(userId: string, input: CastIn, personName = 
     // Females-only / males-only listings: wrong gender never signs up (silent skip)
     if (!signsUpAlone(who, genderOfChar(c))) return; // a man never signs up to a women's or open call by himself — you add him by hand
     const openText = `${c.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${c.personality || ""} ${c.backstory || ""}`;
+    const far = isFar(c);
+    if (far && call.fee < FLY_IN_FEE) return; // too far to come for that money
     const clash = await conflictFor(userId, c, call);
     // Out of town: no. A work or class clash: she'd have to call off or skip, so only if she really wants it.
-    const yes = clash === "away" ? false : wouldApply(c.traits, call, Math.random(), openText, clash ? 3 : 0);
+    // Flying in is a hassle on top: a little harder to say yes to, so it's down to her and her schedule.
+    const yes = clash === "away" ? false : wouldApply(c.traits, call, Math.random(), openText, (clash ? 3 : 0) + (far ? 1 : 0));
     // ~50% of rejections are silent: no AI call, no row — saves credits (a clash is always worth saying)
     if (!yes && !clash && Math.random() < 0.5) return;
-    const reason = await reasonFor(c, yes, call, agency, personName, clash);
+    const reason = await reasonFor(c, yes, call, agency, personName, clash, far);
     await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${row.id}, ${userId}, ${c.id}, ${yes ? "yes" : "no"}, ${reason})`;
     responded++;
     if (yes) {
       signed++;
       // Context as user + HER own signup line as assistant so the brain owns the decision
       await say(userId, c.id, "user", `📣 Casting call from ${agency} on Pica: "${call.title}" — look: ${call.attire || "not specified"} (${BOLD_LABELS[call.boldness]}); pay: ${call.fee ? money(call.fee) : "none"}; when: ${whenText(call.day, call.time)}${clash === "work" ? " — that's during your work, so you'd have to call off" : clash === "class" ? " — that's during your class, so you'd have to skip" : ""}. ${explicit ? explicit + " " : ""}${personName || "They"} runs the agency. You chose to sign up. Reply as yourself.`);
+      if (far) await say(userId, c.id, "user", `✈️${FLY_NOTE}`);
       await say(userId, c.id, "assistant", reason);
     }
   }));
@@ -417,7 +426,32 @@ The agency updated pay on casting "${call.title}" to ${fee ? money(fee) : "nothi
     }
     if (yes) signed++;
   }
-  return { fee, signed, changed };
+  // ✈️ The pay now clears the bar for flying in: the ones who live far away hadn't been asked, so they are now.
+  const flown = await askFlyIns(userId, String(c.id), call, agency, personName).catch(() => 0);
+  return { fee, signed: signed + flown, changed: changed + flown };
+}
+
+async function askFlyIns(userId: string, castingId: string, call: CastIn, agency: string, personName: string): Promise<number> {
+  if (call.fee < FLY_IN_FEE) return 0;
+  const have = new Set((await sql()`select character_id from pica_casting_apps where casting_id = ${castingId} and user_id = ${userId} and character_id is not null`).map(r => String(r.character_id)));
+  const ids = (await sql()`select id from chat_characters where created_by = ${userId} and (owner_id is null or intro_status = 'accepted')`).map(r => String(r.id)).filter(id => !have.has(id)).slice(0, 12);
+  const chars = (await Promise.all(ids.map(id => getCharacterFor(userId, id).catch(() => null)))).filter((c): c is Character => !!c && isFar(c));
+  const want = wantedGender({ title: call.title, attire: call.attire, details: call.details });
+  let n = 0;
+  for (const c of chars) {
+    if (!signsUpAlone(want, genderOfChar(c))) continue;
+    const openText = `${c.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${c.personality || ""} ${c.backstory || ""}`;
+    const clash = await conflictFor(userId, c, call);
+    const yes = clash === "away" ? false : wouldApply(c.traits, call, Math.random(), openText, (clash ? 3 : 0) + 1);
+    const reason = await reasonFor(c, yes, call, agency, personName, clash, true);
+    await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${castingId}, ${userId}, ${c.id}, ${yes ? "yes" : "no"}, ${reason})`;
+    if (yes) {
+      n++;
+      await say(userId, c.id, "user", `📣 Casting call from ${agency} on Pica: "${call.title}" — pay: ${money(call.fee)}; when: ${whenText(call.day, call.time)}.${FLY_NOTE}`);
+      await say(userId, c.id, "assistant", reason);
+    }
+  }
+  return n;
 }
 
 export type App = { id: string; characterId: string | null; accountId: string | null; name: string; portrait: string | null; decision: "yes" | "no"; reason: string; status: string; paid: boolean };

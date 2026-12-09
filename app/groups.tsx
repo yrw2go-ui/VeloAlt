@@ -15,7 +15,7 @@ import { CharacterFace, type Character } from "./characters";
 import { stamp } from "./lib/when";
 import { BRAIN_OPTIONS } from "./lib/brainOptions";
 import { SceneSheet, Selectable, GalleryPicker, StudioKeepBoxes, type StudioKeep, type SceneClockChoice } from "./chat";
-import { MediaView, ReactionBar, type Media } from "./media";
+import { MediaView, PromptCopy, ReactionBar, type Media } from "./media";
 import { MentionPicker, putName } from "./mention";
 import { StarButton, tapStar } from "./star";
 import { DmPlanSheet, DmPlanBar, ymd, type DmPlan } from "./dmplan";
@@ -308,6 +308,7 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
           if (m.peek && m.media) return (
             <div key={m.id} data-testid="group-peek-media" style={{ alignSelf: "center", maxWidth: "85%", display: "flex", flexDirection: "column", gap: 4 }}>
               <MediaView media={m.media} who={group.title} />
+              {inStudio && <PromptCopy media={m.media} />}
               <div className="muted" style={{ fontSize: 11, textAlign: "center" }}>👀 Peek · they don&apos;t know</div>
               <When at={m.created_at} align="center" />
             </div>
@@ -319,7 +320,7 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
               {c ? <CharacterFace c={c} size={28} /> : null}
               <div style={{ display: "flex", flexDirection: "column", alignItems: c ? "flex-start" : "flex-end", gap: 2 }}>
                 {c && <div className="muted" style={{ fontSize: 11, fontWeight: 700, margin: "0 0 2px 6px" }}>{c.name}</div>}
-                <div style={{ maxWidth: 380 }}><MediaView media={m.media} who={c?.name || group.title} /></div>
+                <div style={{ maxWidth: 380 }}><MediaView media={m.media} who={c?.name || group.title} />{inStudio && <PromptCopy media={m.media} />}</div>
                 {m.content && <div className="muted" style={{ fontSize: 11 }}>{m.content}</div>}
                 <When at={m.created_at} align={c ? "left" : "right"} />
               </div>
