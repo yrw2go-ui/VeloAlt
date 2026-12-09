@@ -14,7 +14,7 @@ import { stamp } from "./lib/when";
 import { confirmAsk } from "./lib/dialog";
 import { useDictation } from "./dictate";
 import { CharacterFace, LinkBackForm } from "./characters";
-import { MediaView, PhotoReaction, ReactionBar, type Media } from "./media";
+import { MediaView, PhotoReaction, PromptCopy, ReactionBar, type Media } from "./media";
 import { EditSheet } from "./edit";
 import { MentionPicker, putName } from "./mention";
 import { StarButton, tapStar } from "./star";
@@ -849,7 +849,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
       <div data-testid="chat-log" {...swipe} style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         {shown.map((m, i) => m.draft ? <DraftCard key={m.draft.id} d={m.draft} onReport={reload} /> : (
           <Selectable key={m.media?.id || m.id || i} id={m.id} selecting={selected} onStart={id => setSelected(new Set([id]))} onToggle={toggleSelect}>
-            <Bubble m={m} onEdit={editMsg} social={character && onSocial && socialOk(m.media) ? createSocial : undefined} openHandle={already(m.media)} onReactMsg={reactMsg} face={face(28)} onMedia={mediaArrived} onFailed={reload} onReact={react} who={who} onAnswer={x => setMsgs(list => (list || []).map(y => (y.media?.id === x.id ? { ...y, content: mediaNote({ ...y.media!, ...x }), media: { ...y.media!, ...x } } : y)))} />
+            <Bubble showPrompt={studio} m={m} onEdit={editMsg} social={character && onSocial && socialOk(m.media) ? createSocial : undefined} openHandle={already(m.media)} onReactMsg={reactMsg} face={face(28)} onMedia={mediaArrived} onFailed={reload} onReact={react} who={who} onAnswer={x => setMsgs(list => (list || []).map(y => (y.media?.id === x.id ? { ...y, content: mediaNote({ ...y.media!, ...x }), media: { ...y.media!, ...x } } : y)))} />
           </Selectable>
         ))}
         {character && msgs && !msgs.length && (
@@ -978,7 +978,7 @@ const When = ({ at, align }: { at?: string; align?: "left" | "right" | "center" 
   return t ? <div data-testid="when" style={{ fontSize: 10, lineHeight: 1.6, opacity: 0.55, color: "var(--text)", padding: "2px 4px 0", textAlign: align || "left", alignSelf: align === "right" ? "flex-end" : align === "center" ? "center" : "flex-start" }}>{t}</div> : null;
 };
 
-function Bubble({ m, face, who, onMedia, onFailed, onReact, onAnswer, onReactMsg, social, openHandle, onEdit }: { onEdit?: (id: string, text: string) => Promise<void>; openHandle?: string | null; social?: (md: Media) => void; m: ChatMsg; face: React.ReactNode; who: string; onMedia: (x: Media) => void; onFailed?: () => void; onReact: (id: string, r: string) => void; onAnswer: (x: Media) => void; onReactMsg: (id: string, r: string) => void }) {
+function Bubble({ showPrompt, m, face, who, onMedia, onFailed, onReact, onAnswer, onReactMsg, social, openHandle, onEdit }: { showPrompt?: boolean; onEdit?: (id: string, text: string) => Promise<void>; openHandle?: string | null; social?: (md: Media) => void; m: ChatMsg; face: React.ReactNode; who: string; onMedia: (x: Media) => void; onFailed?: () => void; onReact: (id: string, r: string) => void; onAnswer: (x: Media) => void; onReactMsg: (id: string, r: string) => void }) {
   const mine = m.role === "user";
   const [picking, setPicking] = useState(false);
   // ✏️ Double-tap a written message to reword it — hers or yours. Pictures and markers aren't editable.
@@ -1036,6 +1036,7 @@ function Bubble({ m, face, who, onMedia, onFailed, onReact, onAnswer, onReactMsg
       <div style={{ maxWidth: "min(80%, 380px)" }}>
         <MediaView media={m.media} onReady={onMedia} onFailed={onFailed} who={who} choose onAnswer={x => onAnswer(x)} />
         {m.media.status === "done" && <PhotoReaction value={m.media.reaction} onPick={r => onReact(m.media!.id, r)} side={mine ? "left" : "right"} />}
+        {showPrompt && <PromptCopy media={m.media} />}
         {social && m.media.status === "done" && <SocialButton done={!!m.media.social} openHandle={openHandle} onGo={() => social(m.media!)} />}
         <When at={m.at} align={mine ? "right" : "left"} />
       </div>

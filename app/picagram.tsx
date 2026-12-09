@@ -8,7 +8,7 @@ import { hideSecrets } from "./lib/secrets";
 import { noJargon } from "./lib/text";
 import { CastingSheet, ApplicantsSheet, CastingList } from "./casting";
 import { showEarned } from "./earned";
-import { MediaView, useSwipeNav, SwipeArrow, type Media } from "./media";
+import { MediaView, PromptCopy, useSwipeNav, SwipeArrow, type Media } from "./media";
 import { EditSheet } from "./edit";
 import { MentionPicker, putName } from "./mention";
 import { StarButton, tapStar } from "./star";
@@ -1281,7 +1281,7 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
         {(msgs || []).map(m => {
           const bubble = (
             <div key={m.id} data-testid={m.role === "user" ? "dm-mine" : "dm-hers"} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "80%" }}>
-              {m.media ? <MediaView media={m.media} who={acc?.name || ""} /> : (
+              {m.media ? <><MediaView media={m.media} who={acc?.name || ""} /><PromptCopy media={m.media} /></> : (
                 <DmText m={m} onEdit={editMsg} />
               )}
               <When at={m.created_at} align={m.role === "user" ? "right" : "left"} />

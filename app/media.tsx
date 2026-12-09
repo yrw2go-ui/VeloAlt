@@ -61,6 +61,30 @@ export function PhotoReaction({ value, onPick, side = "left" }: { value: string 
   return <ReactionBar value={value} onPick={r => { setOpen(false); onPick(r); }} />;
 }
 
+/** 📋 The prompt a shoot picture was made from, with a copy button to its left. */
+export function PromptCopy({ media }: { media: Media }) {
+  const [done, setDone] = useState(false);
+  const text = (media.description || "").trim();
+  if (!text || media.kind !== "image" || media.status !== "done") return null;
+  const copy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const t = document.createElement("textarea"); t.value = text; t.style.position = "fixed"; t.style.opacity = "0"; document.body.appendChild(t); t.select();
+      try { document.execCommand("copy"); } catch { /* nothing more to try */ }
+      document.body.removeChild(t);
+    }
+    setDone(true); setTimeout(() => setDone(false), 1500);
+  };
+  return (
+    <div data-testid="prompt-copy" style={{ display: "flex", gap: 6, alignItems: "flex-start", marginTop: 4 }}>
+      <button type="button" onClick={copy} aria-label="Copy the prompt" title="Copy the prompt" data-testid="prompt-copy-btn"
+        style={{ flexShrink: 0, padding: "2px 8px", fontSize: 12, borderRadius: 8, cursor: "pointer", border: "1px solid var(--border)", background: "var(--surface2)", color: "var(--text)" }}>{done ? "✓ Copied" : "📋 Copy"}</button>
+      <div className="muted" style={{ fontSize: 12, fontStyle: "italic", lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word" }}>{text}</div>
+    </div>
+  );
+}
+
 /** Keeps checking a photo/video until it's done (backs off from 4s to 15s; retries through errors). */
 export function useMedia(initial: Media, onReady?: (m: Media) => void, onFailed?: () => void): Media {
   const [m, setM] = useState(initial);
