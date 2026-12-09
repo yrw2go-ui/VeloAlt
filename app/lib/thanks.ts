@@ -10,13 +10,27 @@ import { brainFor } from "./whichBrain";
 import { scrub } from "./secrets";
 import { startMedia, mediaNote, MediaError } from "./media";
 import { mediaMood, allowsSuggestive, cleanTraits } from "./traits";
-import { referenceUrls, type Character } from "./characters";
+import { referenceUrls, getCharacter, type Character } from "./characters";
+import { workNow } from "./work";
+import { offToday } from "./life";
+import { isValidTimeZone } from "./localTime";
+import { sendPush } from "./push";
 import { takeOn, photoOk, discreetNote } from "./discreet";
 import { giftById, photoBrief, giftFace, wearOdds, isDiscreetGift, PHOTO_ODDS } from "./gifts";
 
 
 /** 💬 She writes back about it, straight away, and usually sends a picture with it. */
-export async function thankThem(userId: string, ch: Character, what: string, kind: "gift" | "money", giftId: string, note: string, adult: boolean, closeness = 50, big = false) {
+export async function thankThem(userId: string, ch: Character, what: string, kind: "gift" | "money", giftId: string, note: string, adult: boolean, closeness = 50, big = false, later = false) {
+  // 🎓 In class or on shift she can't open it: the chat just says what turned up, and the rest waits until she's free
+  // (deliverHeldGifts, every 15 minutes) — same words, photo and Pica odds as ever, only later.
+  if (!later && (await busyNow(userId, ch))) {
+    const line = `🎁 Received: ${what}`;
+    const [mark] = await sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'user', ${line}, ${ch.id}) returning id, created_at::text as at`;
+    await heldTable();
+    await sql()`insert into gift_held (user_id, character_id, what, kind, gift_id, note, adult, closeness, big)
+      values (${userId}, ${ch.id}, ${what}, ${kind}, ${giftId}, ${note}, ${adult}, ${Math.round(closeness)}, ${big})`;
+    return { marker: { id: String(mark.id), at: String(mark.at), role: "user" as const, content: line }, id: "", at: String(mark.at), content: "", media: null, held: true as const };
+  }
   const g = giftId ? giftById(giftId) : null;
   const [u] = await sql()`select name from users where id = ${userId}`;
   const them = String(u?.name || "they");
@@ -29,7 +43,7 @@ export async function thankThem(userId: string, ch: Character, what: string, kin
   const privately = take ? discreetNote(take, them, romantic) : "";
   const system = `You are ${ch.name}. ${ch.personality || ""}
 ${them} has just sent you ${what}${g?.team ? " — gear for the team you actually follow or play for, whichever that is from who you are" : ""}${g?.theirs ? " — and it's YOUR usual: the exact drink or the exact food you actually order, name it, not a stock answer and not tacos unless tacos are genuinely your thing" : ""}${note ? ` with a note: "${note}"` : ""}. Write the message you'd send them the second it arrived — on your phone, straight away, nothing else going on.
-One or two short lines, your own voice, the way you actually text. Be pleased in the way YOU would be (delighted, winding them up, playing it cool, a bit overwhelmed, teasing them for spoiling you). Say something about the thing itself, not "thank you for the gift". Never mention a price, never call it a transaction, never grovel.${romantic && t.flirty >= 4 ? " Flirty is fine." : ""}${privately ? `\n${privately}` : ""}
+${later ? "You saw the notification earlier but couldn't open it while you were busy — now you're free and finally looking at it, so say that naturally (without making a thing of it).\n" : ""}One or two short lines, your own voice, the way you actually text. Be pleased in the way YOU would be (delighted, winding them up, playing it cool, a bit overwhelmed, teasing them for spoiling you). Say something about the thing itself, not "thank you for the gift". Never mention a price, never call it a transaction, never grovel.${romantic && t.flirty >= 4 ? " Flirty is fine." : ""}${privately ? `\n${privately}` : ""}
 Reply with the message only — no quotes, no name, no stage directions.`;
   // 🎭 She answers the way she answers everything else: through her whole self — her voice, how she texts, what she remembers of
   // them and what you two have been saying — not a one-off line written from a few lines of description. The gift instructions
@@ -47,7 +61,7 @@ Reply with the message only — no quotes, no name, no stage directions.`;
   // 🎁 The chat says what turned up before she says anything about it — the way the other markers
   // do (🎥 video chat ended, 🏠 she's home).
   const line = `🎁 Received: ${what}`;
-  const [mark] = await sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'user', ${line}, ${ch.id}) returning id, created_at::text as at`;
+  const [mark] = later ? [null] : await sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'user', ${line}, ${ch.id}) returning id, created_at::text as at`;
   const [msg] = await sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'assistant', ${words}, ${ch.id}) returning id, created_at::text as at`;
 
   // 📸 And usually a picture of her with it.
@@ -79,6 +93,49 @@ Reply with the message only — no quotes, no name, no stage directions.`;
     const { postGiftPhoto } = await import("./picagram");
     await postGiftPhoto(userId, ch, media.id).catch(e => console.error("thanks: pica post", e instanceof Error ? e.message : e));
   }
-  return { marker: { id: String(mark.id), at: String(mark.at), role: "user" as const, content: line },
-    id: String(msg.id), at: String(msg.at), content: words, media };
+  return { marker: { id: String(mark?.id || ""), at: String(mark?.at || msg.at), role: "user" as const, content: line },
+    id: String(msg.id), at: String(msg.at), content: words, media, held: false as const };
+}
+
+/** Is she in class or on shift right now (and hasn't skipped it)? */
+async function busyNow(userId: string, ch: Character): Promise<boolean> {
+  try {
+    const [u] = await sql()`select time_zone from users where id = ${userId}`;
+    const zone = ch.time_zone && isValidTimeZone(ch.time_zone) ? ch.time_zone : isValidTimeZone(u?.time_zone) ? String(u.time_zone) : "America/Chicago";
+    return workNow(ch, zone, Date.now(), await offToday(userId, ch.id, zone).catch(() => false), ch.id).atWork;
+  } catch (e) { console.error("thanks: busy?", e instanceof Error ? e.message : e); return false; }
+}
+
+let heldReady = false;
+async function heldTable() {
+  if (heldReady) return;
+  await sql()`create table if not exists gift_held (id uuid primary key default gen_random_uuid(), user_id uuid not null, character_id uuid not null, what text not null, kind text not null,
+    gift_id text not null default '', note text not null default '', adult boolean not null default false, closeness int not null default 50, big boolean not null default false,
+    status text not null default 'held', created_at timestamptz not null default now())`;
+  heldReady = true;
+}
+
+/** 🎁 Presents that arrived while she was in class or at work: once she's free she looks at them and writes back
+ *  (and sends / posts a photo by the usual odds). Run every 15 minutes. */
+export async function deliverHeldGifts(): Promise<number> {
+  await heldTable();
+  const rows = await sql()`select id, user_id, character_id, what, kind, gift_id, note, adult, closeness, big from gift_held
+    where status = 'held' and created_at > now() - interval '3 days' order by created_at limit 20`;
+  let done = 0;
+  for (const r of rows) {
+    try {
+      const ch = await getCharacter(String(r.character_id));
+      if (!ch) { await sql()`update gift_held set status = 'gone' where id = ${r.id}`; continue; }
+      if (await busyNow(String(r.user_id), ch)) continue;
+      const [claim] = await sql()`update gift_held set status = 'sending' where id = ${r.id} and status = 'held' returning id`;
+      if (!claim) continue;
+      try {
+        const said = await thankThem(String(r.user_id), ch, String(r.what), r.kind === "money" ? "money" : "gift", String(r.gift_id), String(r.note), !!r.adult, Number(r.closeness), !!r.big, true);
+        await sql()`update gift_held set status = 'done' where id = ${r.id}`;
+        await sendPush(String(r.user_id), { title: ch.name, body: String(said.content || "").slice(0, 180), url: `/?chat=${ch.id}`, icon: ch.portrait_url || "/icon-192.png", tag: `gift-${ch.id}` }).catch(() => {});
+        done++;
+      } catch (e) { await sql()`update gift_held set status = 'held' where id = ${r.id}`; throw e; }
+    } catch (e) { console.error("gifts held:", e instanceof Error ? e.message : e); }
+  }
+  return done;
 }
