@@ -146,6 +146,9 @@ export function genderOk(wanted: "any" | "female" | "male", gender?: string | nu
   return g === wanted;
 }
 
+/** 🙅 Who signs up by themselves: women for women-only or open calls; a man only for a call that says men-only. Anyone else gets added by hand. */
+export const signsUpAlone = (wanted: "any" | "female" | "male", g: "male" | "female") => (g === "male" ? wanted === "male" : genderOk(wanted, g));
+
 /** How comfortable she is with a daring look, 0–10, from her own sliders. */
 export function comfortOf(traits: unknown): number {
   const t = cleanTraits(traits);
@@ -289,7 +292,7 @@ export async function createCasting(userId: string, input: CastIn, personName = 
   let responded = 0; // people who actually replied (yes or spoken no)
   await Promise.all(chars.map(async c => {
     // Females-only / males-only listings: wrong gender never signs up (silent skip)
-    if (!genderOk(who, genderOfChar(c))) return;
+    if (!signsUpAlone(who, genderOfChar(c))) return; // a man never signs up to a women's or open call by himself — you add him by hand
     const openText = `${c.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${c.personality || ""} ${c.backstory || ""}`;
     const clash = await conflictFor(userId, c, call);
     // Out of town: no. A work or class clash: she'd have to call off or skip, so only if she really wants it.
@@ -373,6 +376,7 @@ export async function updateCastingFee(userId: string, castingId: string, feeIn:
     if (a.character_id) {
       const ch = await getCharacterFor(userId, String(a.character_id)).catch(() => null);
       if (!ch) continue;
+      if (!signsUpAlone(wantedGender({ title: String(call.title), attire: String(call.attire || ""), details: String(call.details || ""), who: String((call as { who?: string }).who || "any") }), genderOfChar(ch))) continue; // never talked round on his own
       const openText = `${ch.explicit_ok ? "onlyfans adult content nsfw explicit" : ""} ${ch.personality || ""} ${ch.backstory || ""}`;
       yes = wouldApply(ch.traits, call, Math.random(), openText);
       // AI only when signing up (or flipping off a prior yes). Still-no stays cheap/silent.
@@ -497,7 +501,7 @@ export async function maybeSignUpFromChat(userId: string, characterId: string, u
     limit 1`.catch(() => []);
   if (!c) return null;
   // Respect females-only / males-only
-  if (!genderOk(wantedGender({ title: String(c.title), attire: String(c.attire || ""), details: String(c.details || ""), who: String(c.who || "any") }), genderOfChar(ch))) return null;
+  if (!signsUpAlone(wantedGender({ title: String(c.title), attire: String(c.attire || ""), details: String(c.details || ""), who: String(c.who || "any") }), genderOfChar(ch))) return null;
 
   const reason = scrub(replyText.replace(/\s+/g, " ").trim()).slice(0, 220) || "Okay — I'm in.";
   const [existing] = await sql()`select id, decision from pica_casting_apps where casting_id = ${c.id} and character_id = ${characterId} and user_id = ${userId}`.catch(() => []);
@@ -513,14 +517,14 @@ export async function maybeSignUpFromChat(userId: string, characterId: string, u
 }
 
 /** ✅ Book one who signed up — only if slots (or open max of 8) are not full. You pick who when too many signed up. */
-export async function bookApplicant(userId: string, appId: string, personName = ""): Promise<boolean> {
+export async function bookApplicant(userId: string, appId: string, personName = "", manual = false): Promise<boolean> {
   await ensure();
   const [a] = await sql()`select a.id, a.character_id, a.account_id, a.status, a.decision, a.casting_id from pica_casting_apps a where a.id = ${appId} and a.user_id = ${userId}`;
   if (!a || a.decision !== "yes" || a.status !== "applied") return false;
   const [c] = await sql()`select title, attire, details, who, fee, boldness, slots, day::text as day, at_time from pica_castings where id = ${a.casting_id}`;
   if (!c) return false;
   // 🚫 A women-only / men-only call can't book someone who doesn't fit (even one who signed up before this check existed).
-  if (a.character_id) {
+  if (a.character_id && !manual) { // adding someone by hand is your call
     const who = wantedGender({ title: String(c.title), attire: String(c.attire || ""), details: String(c.details || ""), who: String(c.who || "any") });
     const ch = await getCharacterFor(userId, String(a.character_id)).catch(() => null);
     if (ch && !genderOk(who, genderOfChar(ch))) throw new BizError(`This casting call is ${who === "female" ? "women" : "men"} only, so ${ch.name} can't be booked.`);
@@ -576,7 +580,7 @@ export async function signUpCharacter(userId: string, characterId: string, casti
   } else {
     appId = String((await sql()`insert into pica_casting_apps (casting_id, user_id, character_id, decision, reason) values (${castingId}, ${userId}, ${characterId}, 'yes', 'Talked into it in the chat') returning id`)[0].id);
   }
-  return bookApplicant(userId, appId, personName); // women-only calls still turn a man away here
+  return bookApplicant(userId, appId, personName, true); // added by hand: no gender check
 }
 
 /** 💵 Pay a booked model the casting call's fee. */
