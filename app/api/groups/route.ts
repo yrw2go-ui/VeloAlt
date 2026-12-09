@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cleanCursor } from "../../lib/cursor";
 import { resolveCaller } from "../../lib/caller";
 import { allow } from "../../lib/rateLimit";
 import { aiReady, aiError } from "../../lib/brain";
@@ -67,7 +68,10 @@ export async function POST(req: NextRequest) {
         // 👀 Opening it is reading it: the unread count on the list clears from here.
         await sql()`insert into chat_group_reads (user_id, group_id, read_at) values (${c.userId}, ${g.id}, now())
           on conflict (user_id, group_id) do update set read_at = now()`.catch(() => {});
-        return NextResponse.json({ messages: await groupMessages(c.userId, g.id), members: await groupFaces(g) });
+        // 📜 Newest 25; `before` pulls the next older 25.
+        const size = 25;
+        const messages = await groupMessages(c.userId, g.id, size, cleanCursor(b.before));
+        return NextResponse.json({ messages, more: messages.length >= size, members: await groupFaces(g) });
       }
       case "delete": return NextResponse.json({ ok: await deleteGroup(c.userId, g.id) });
       case "send": {
