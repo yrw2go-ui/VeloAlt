@@ -165,7 +165,7 @@ export function edited(g: Gift, e?: GiftEdit): Gift {
 }
 
 /** 🛠️ Up to twenty things you add to the catalogue yourself in Admin → Gifts. */
-export const MAX_EXTRAS = 20;
+export const MAX_EXTRAS = 35;
 
 /** The icons to pick from when you add one. */
 export const GIFT_ICONS = ["🎁", "👜", "👛", "🧥", "👗", "👙", "🩱", "👠", "👟", "🥾", "👢", "🩴", "📿", "💍", "💫", "⌚", "🕶️", "💄", "🧴", "💅", "🛁", "💆", "🎧", "📱", "📷", "💻", "🎮", "🔊", "💡", "🧋", "☕", "🍦", "🥡", "🍫", "🍷", "🎟️", "🎫", "🌹", "💐", "🕯️", "🏨", "🏟️", "⚽", "🏀", "📖", "🎨", "🎸", "🧸", "🪴", "🧣"];
