@@ -40,7 +40,7 @@ import { placesWithPhotos, dropPlacePhoto, setPlaceNote, spotFor, addCustomPlace
 import { roomForMore } from "../../lib/together";
 import { planLabel, isUrgent, tagged } from "../../lib/planTag";
 import { maybeInvite } from "../../lib/meetups";
-import { getCharacterFor, trustFor, heartState, sendHearts, happyFor, loveFor, activeScene, saveFeelings, referenceUrls, pictureOf } from "../../lib/characters";
+import { getCharacterFor, trustFor, heartState, sendHearts, sendHappyHearts, happyFor, loveFor, activeScene, saveFeelings, referenceUrls, pictureOf } from "../../lib/characters";
 import { US_STATES } from "../../lib/states";
 import { mediaMood, allowsSuggestive } from "../../lib/traits";
 import { myRefs, myPhotoDraft, myPhotoMake } from "../../lib/picagram";
@@ -949,12 +949,12 @@ export async function POST(req: NextRequest) {
         const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
         if (!ch) return bad("That character wasn't found.");
         const tr = await trustFor(me, ch);
-        return NextResponse.json({ on: tr !== null, trust: tr, ...(await heartState(me, ch.id)) });
+        return NextResponse.json({ on: tr !== null, trust: tr, happy: await happyFor(me, ch), ...(await heartState(me, ch.id)) });
       }
       case "hearts.send": {
         const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
         if (!ch) return bad("That character wasn't found.");
-        try { return NextResponse.json(await sendHearts(me, ch, Number(b.count))); } catch (e) { return bad(e instanceof Error ? e.message : "Couldn't send those."); }
+        try { return NextResponse.json(b.kind === "happy" ? await sendHappyHearts(me, ch, Number(b.count)) : await sendHearts(me, ch, Number(b.count))); } catch (e) { return bad(e instanceof Error ? e.message : "Couldn't send those."); }
       }
       case "media.cancel": {
         const m = needId() ? await cancelMedia(me, id) : null;
