@@ -73,6 +73,12 @@ Reply with the message only — no quotes, no name, no stage directions.`;
     if (media && media.status !== "failed") await sql()`insert into velo_messages (user_id, role, content, character_id, media_id, created_at)
       values (${userId}, 'assistant', ${mediaNote(media.kind, media.status, media.description, null, null)}, ${ch.id}, ${media.id}, now() + interval '1 second')`;
   }
+  // 📣 Now and then she shows it off on Pica with that same picture (no new image to pay for) —
+  // never the personal sort, and never saying who it was from.
+  if (media && media.status !== "failed" && kind === "gift" && !discreet && Math.random() < 0.25) {
+    const { postGiftPhoto } = await import("./picagram");
+    await postGiftPhoto(userId, ch, media.id).catch(e => console.error("thanks: pica post", e instanceof Error ? e.message : e));
+  }
   return { marker: { id: String(mark.id), at: String(mark.at), role: "user" as const, content: line },
     id: String(msg.id), at: String(msg.at), content: words, media };
 }

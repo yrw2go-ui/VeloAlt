@@ -155,11 +155,31 @@ export async function picaLooked(userId: string): Promise<boolean> {
 
 type Planned = { author: string; kind: "image" | "text"; caption: string; photo: string; with: string; vacation: { place: string; days: number; home?: boolean } | null; friend_comments: { from: string; text: string }[] };
 
+/** 🎁 Sometimes she shows off a present: the very photo she sent goes up as her post — never saying who gave it to her.
+ *  It counts as her post for the day. (Discreet presents never come here; the caller only passes ordinary ones.) */
+const GIFT_CAPTIONS = ["Look what turned up today 🥹💕", "Somebody spoiled me 🎁✨", "Still can't get over this 😍", "Best surprise 🥰", "I'm not crying, you are 🥹", "Today got a lot better 💖", "Treating myself… well, sort of 😉🎁", "Obsessed!! 😍"];
+export async function postGiftPhoto(userId: string, c: Character, mediaId: string): Promise<boolean> {
+  const { tz } = await userInfo(userId);
+  const today = localDate(Date.now(), tz);
+  const recent = await sql()`select created_at from pica_posts where user_id = ${userId} and author_id = ${c.id} and created_at > now() - interval '36 hours'`;
+  if (recent.some(r => localDate(new Date(r.created_at).getTime(), tz) === today)) return false; // she's already posted today
+  const [acct] = await sql()`select id from pica_accounts where user_id = ${userId} and character_id = ${c.id}`.catch(() => []);
+  const caption = GIFT_CAPTIONS[Math.floor(Math.random() * GIFT_CAPTIONS.length)];
+  const [post] = await sql()`insert into pica_posts (user_id, author_id, account_id, kind, caption, photo, media_id, likes_target, created_at)
+    values (${userId}, ${c.id}, ${acct?.id || null}, 'image', ${caption}, '', ${mediaId}, ${c.big_following ? rand(200, 1500) : rand(20, 300)}, now()) returning id`;
+  for (const s of randomComments(caption, "image", rand(1, 3), c.voice_kind === "male" ? "him" : "her", await commentExtras(userId)))
+    await sql()`insert into pica_comments (post_id, user_id, name, text, created_at) values (${post.id}, ${userId}, ${s.name}, ${s.text}, ${new Date(Date.now() + rand(2, 120) * 60_000).toISOString()})`;
+  return true;
+}
+
 async function generateDay(userId: string, day: string, isToday: boolean): Promise<boolean> {
   const t = await wordsFor(userId); // 🛠️ Admin → Messaging & wording
   const away = new Set((await sql()`select id from chat_characters where pica_hidden`).map(r => String(r.id)));
-  const chars = (await listCharacters(userId)).filter(c => (!c.owner_id || c.owner_id === userId) && !away.has(c.id));
   const u = await userInfo(userId);
+  // 🎁 Anyone who already put up a present photo today has had her post for the day.
+  const postedToday = new Set((await sql()`select author_id, created_at from pica_posts where user_id = ${userId} and author_id is not null and created_at > now() - interval '48 hours'`)
+    .filter(r => localDate(new Date(r.created_at).getTime(), u.tz) === day).map(r => String(r.author_id)));
+  const chars = (await listCharacters(userId)).filter(c => (!c.owner_id || c.owner_id === userId) && !away.has(c.id) && !postedToday.has(c.id));
   // 📅 How much lands in the feed today, from everyone else (their own posts don't count):
   // 4–9, split between their characters and the women they follow (plus the new face of the day).
   const total = rand(DAY_POSTS[0], DAY_POSTS[1]);
