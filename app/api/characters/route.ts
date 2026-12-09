@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { CLAUDE_VERSIONS } from "../../lib/brainOptions";
 import { missingSchema, sql } from "../../lib/db";
 import { resolveCaller } from "../../lib/caller";
 import { allow } from "../../lib/rateLimit";
@@ -127,7 +128,7 @@ export async function POST(req: NextRequest) {
         const presetId = PRESETS.some(p => p.id === b.preset) ? String(b.preset) : "";
         const bday = typeof b.birthday === "string" && /^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(b.birthday) ? b.birthday : "";
         // 🧠 Her own brain (Qwen / DeepSeek through Atlas Cloud), only if it's set up here.
-        const brain = b.brain === "claude" || availableBrains().includes(b.brain) ? String(b.brain) : "";
+        const brain = b.brain === "claude" || (CLAUDE_VERSIONS as readonly string[]).includes(b.brain) || availableBrains().includes(b.brain) ? String(b.brain) : "";
         // 💼 Her work week, and 💞🌈 romance options (only with romance on).
         const hhmm = (v: unknown) => (typeof v === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v) ? v : "");
         const klass = {
@@ -222,7 +223,7 @@ export async function POST(req: NextRequest) {
       // 🧠 Just her brain (from Settings → Brains): '' = same as Velo's, or qwen / deepseek through Atlas.
       case "brain.set": {
         if (!(await getCharacter(id))) return bad("That character wasn't found.");
-        const brain = b.brain === "" || b.brain === "claude" ? String(b.brain) : availableBrains().includes(b.brain) ? String(b.brain) : null;
+        const brain = b.brain === "" || b.brain === "claude" || (CLAUDE_VERSIONS as readonly string[]).includes(b.brain) ? String(b.brain) : availableBrains().includes(b.brain) ? String(b.brain) : null;
         if (brain === null) return bad("That brain isn't set up yet.");
         await sql()`update chat_characters set brain = ${brain}, updated_at = now() where id = ${id}`;
         return NextResponse.json({ character: await getCharacter(id) });
