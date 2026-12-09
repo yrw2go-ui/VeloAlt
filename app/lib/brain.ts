@@ -94,7 +94,8 @@ function replyLengthNote(mode: Mode, raw: unknown): string {
     : mode === "sms"
       ? { short: "1–2 short sentences", normal: "1–3 sentences", long: "3–5 sentences" }[len]
       : { short: "1–2 short sentences — quick and snappy, like texting", normal: "2–4 sentences", long: "a full paragraph or two (5–10 sentences) — more detail, more of your own thoughts, feelings and stories" }[len];
-  return `REPLY LENGTH (their setting — this overrides any other length guidance): usually ${how}. Go longer only when they ask for more (a list, a plan, a story), or shorter when a quick answer is all it needs.`;
+  const spoken = talk ? ` PHONE WORDING: this is a live phone call, not a text. Talk the way people really talk out loud: say "professor" not "prof", "because" not "cuz", "tomorrow" not "tmrw", "okay" not "k", "about" not "abt"; spell out names, titles, places and units in full ("doctor", "Street", "pounds"); no abbreviations, text-speak, emoji, asterisk actions or typed laughter like "lol" or "haha" (say a real laugh in words or just sound amused); contractions are fine, fragments are fine, but never write shorthand a person wouldn't say aloud.` : "";
+  return `REPLY LENGTH (their setting — this overrides any other length guidance): usually ${how}. Go longer only when they ask for more (a list, a plan, a story), or shorter when a quick answer is all it needs.${spoken}`;
 }
 
 /** 👥 A group chat: who's there, and how to talk in it. */
