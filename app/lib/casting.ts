@@ -10,7 +10,7 @@ import { getCharacterFor, type Character } from "./characters";
 import { cleanTraits } from "./traits";
 import { brainFor } from "./whichBrain";
 import { studioName, payModels, BizError, MAX_FEE } from "./shootBiz";
-import { bringTogether } from "./groups";
+import { bringTogether, getGroup } from "./groups";
 import { awayFor, awayText } from "./picagram";
 import { clock12, DAYS, type Work } from "./work";
 
@@ -539,7 +539,7 @@ export async function bookApplicant(userId: string, appId: string, personName = 
   }
   // Remind them they already signed up, then that they were booked — so they don't deny the signup
   await say(userId, String(upd.character_id), "user", `📣 You're booked. You already signed up for "${c?.title}" at ${await studioName(userId)}${when ? `, ${when}` : ""}${Number(c?.fee) ? ` (${money(Number(c.fee))})` : ""}, and ${personName || "they"} just picked you. It's on your Today list with anyone else who's booked. ${explicit ? explicit + " " : ""}This is real — you applied and got the job. React the way you really would.`);
-  await addToShootEvent(userId, String(upd.casting_id), String(upd.character_id)).catch(() => {});
+  await addToShootEvent(userId, String(upd.casting_id), String(upd.character_id), personName).catch(() => {});
   return true;
 }
 
@@ -626,7 +626,27 @@ export async function castingTags(postIds: string[]): Promise<Map<string, CastTa
 }
 
 /** 📅 Everyone booked on a casting call shares ONE group event on the Today tab; later sign-ups are added to it. */
-async function addToShootEvent(userId: string, castingId: string, characterId: string): Promise<void> {
+/** 🧍 The shoot is already going (started, group still together in person): the group, or null. */
+async function runningShoot(userId: string, castingId: string) {
+  const [c] = await sql()`select started_group from pica_castings where id = ${castingId} and user_id = ${userId}`;
+  const g = c?.started_group ? await getGroup(userId, String(c.started_group)).catch(() => null) : null;
+  return g && g.in_person_place != null ? g : null;
+}
+/** ➕ Bring late bookings into the shoot that's already running: they join the group in person. */
+async function joinRunningShoot(userId: string, castingId: string, characterIds: string[], personName: string): Promise<boolean> {
+  const g = await runningShoot(userId, castingId);
+  if (!g) return false;
+  const have = new Set((g.member_ids as string[]).map(String));
+  const late = characterIds.filter(id => !have.has(id));
+  if (late.length) {
+    const next = await bringTogether(userId, String(g.member_ids[0]), [...(g.member_ids as string[]).slice(1).map(String), ...late], g.in_person_place || "", personName);
+    await sql()`update pica_castings set started_group = ${next.id} where id = ${castingId} and user_id = ${userId}`;
+  }
+  return true;
+}
+async function addToShootEvent(userId: string, castingId: string, characterId: string, personName = ""): Promise<void> {
+  // 📸 Booked after the shoot began: she joins the group that's already together, no new event.
+  if (await joinRunningShoot(userId, castingId, [characterId], personName).catch(() => false)) return;
   const [c] = await sql()`select title, details, fee, day::text as day, at_time, event_id from pica_castings where id = ${castingId} and user_id = ${userId}`;
   if (!c?.day) return;
   if (c.event_id) {
@@ -656,6 +676,12 @@ export async function startCastingShoot(userId: string, eventId: string, personN
   if (!ev) throw new BizError("That event wasn't found.");
   const ids = ((ev.character_ids as string[]) || []).map(String);
   if (!ids.length) throw new BizError("Nobody is booked yet.");
+  // 🧍 Late bookings on a shoot that's already running: tapping Start brings them into that group.
+  if (await joinRunningShoot(userId, String(c.id), ids, personName).catch(() => false)) {
+    await sql()`delete from todo_events where id = ${eventId} and user_id = ${userId}`;
+    const [now] = await sql()`select started_group from pica_castings where id = ${c.id}`;
+    return { groupId: String(now.started_group) };
+  }
   for (const id of ids) {
     const gone = await awayFor(userId, id).catch(() => null);
     if (gone) { const [ch] = await sql()`select name from chat_characters where id = ${id}`; throw new BizError(awayText(String(ch?.name || "She"), gone)); }
