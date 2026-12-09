@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { deliverPromises } from "../../../lib/promise-delivery";
 import { resendDue, checkMedia } from "../../../lib/media";
 import { sql } from "../../../lib/db";
+import { deliverHeldGifts } from "../../../lib/thanks";
 import { ensurePicaDays } from "../../../lib/picagram";
 import { sweepIntros } from "../../../lib/intros";
 
@@ -16,6 +17,8 @@ export async function GET(req: NextRequest) {
   if (!ok) return NextResponse.json({ error: "Not allowed." }, { status: 401 });
   try {
     const sent = await deliverPromises();
+    // 🎁 Presents that came while she was in class or at work: she writes back now she's free.
+    await deliverHeldGifts().catch(e => console.error("cron held gifts", e instanceof Error ? e.message : e));
     const resent = await resendDue().catch(e => { console.error("cron resend", e instanceof Error ? e.message : e); return 0; });
     // Keep the re-sent ones moving even when nobody has the app open.
     const due = await sql()`select id, user_id from velo_media where resent and status = 'working' order by coalesce(claimed_at, created_at) limit 5`;
