@@ -69,10 +69,10 @@ const rowToDm = (r: Record<string, unknown>): Dm => ({
   id: String(r.id), role: r.role as "user" | "assistant", content: String(r.content || ""), created_at: String(r.at),
   media: r.media_id ? ({ id: String(r.media_id), kind: r.m_kind, status: r.m_status, url: r.m_status === "done" ? r.m_url : null, thumb: r.m_thumb || null, kept: !!r.m_kept, description: r.m_desc ? String(r.m_desc) : null } as Media) : null,
 });
-async function messages(userId: string, accountId: string, limit = 60): Promise<Dm[]> {
+async function messages(userId: string, accountId: string, limit = 60, before: string | null = null): Promise<Dm[]> {
   const rows = await sql()`select d.id, d.role, d.content, d.created_at::text as at, d.media_id, m.kind as m_kind, m.status as m_status, m.kept as m_kept, m.description as m_desc, f.url as m_url, t.url as m_thumb
     from pica_dms d left join velo_media m on m.id = d.media_id left join velo_files f on f.id = m.file_id left join velo_files t on t.id = m.thumb_file_id
-    where d.user_id = ${userId} and d.account_id = ${accountId} order by d.created_at desc limit ${limit}`;
+    where d.user_id = ${userId} and d.account_id = ${accountId} and (${before}::timestamptz is null or d.created_at < ${before}::timestamptz) order by d.created_at desc limit ${limit}`;
   return rows.reverse().map(rowToDm);
 }
 
@@ -90,13 +90,20 @@ export async function dmUnread(userId: string): Promise<number> {
   const [r] = await sql()`select count(*)::int as n from pica_dms d join pica_accounts a on a.id = d.account_id and a.character_id is null where d.user_id = ${userId} and d.role = 'assistant' and d.read_at is null`;
   return Number(r?.n || 0);
 }
+/** 📜 One older page of a DM thread (25 at a time). */
+export async function dmOlder(userId: string, accountId: string, before: string | null) {
+  const list = await messages(userId, accountId, DM_PAGE, before);
+  return { messages: list, more: list.length >= DM_PAGE };
+}
+const DM_PAGE = 25;
 export async function dmOpen(userId: string, accountId: string) {
   const a = await account(userId, accountId);
   await sql()`update pica_dms set read_at = now() where user_id = ${userId} and account_id = ${accountId} and read_at is null`;
+  const first = await messages(userId, accountId, DM_PAGE);
   return { account: { id: String(a.id), handle: String(a.handle), name: String(a.name), avatar: a.avatar ? String(a.avatar) : null, brain: String(a.brain || "") },
     // 🧠 No brain of her own any more: everyone uses the one picked in Settings.
     brains: [] as { id: string; label: string }[],
-    messages: await messages(userId, accountId) };
+    messages: first, more: first.length >= DM_PAGE };
 }
 
 async function sendPhotoOf(userId: string, a: Record<string, unknown>, description: string, adult: boolean, raw = false, extra: { placePhotoId?: string; studio?: { url: string; note: string }; me?: string } = {}): Promise<Media> {

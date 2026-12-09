@@ -26,6 +26,7 @@ import { isHot } from "./lib/reactions";
 import { dropThoughts, noJargon, dropSentNote } from "./lib/text";
 import { claimsMedia } from "./lib/mediaWords";
 import { useSwipe } from "./lib/swipe";
+import { useOlder, mergeNewest, prependOlder } from "./lib/older";
 
 /** Who this chat is with: Velo (no character) or one of their characters. */
 export type ChatWith = { id: string; name: string; portrait_url: string | null; romantic?: boolean; brain?: string; live_in?: boolean; neighbor?: boolean; home?: boolean };
@@ -64,6 +65,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   const unsaved = { get current() { return unsavedBy.get(key) || 0; }, set current(v: number) { unsavedBy.set(key, v); } };
   const face = (size: number) => (character ? <CharacterFace c={character} size={size} /> : <VeloAvatar size={size} />);
   const [msgs, setMsgs] = useState<ChatMsg[] | null>(null);
+  const [more, setMore] = useState(false); // 📜 older messages still waiting on the server
   const [text, setText] = useState("");
   // 🗣️ Where the caret is, so "@…" is picked up as you type it.
   const [caret, setCaret] = useState(0);
@@ -87,8 +89,8 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   // A call finished: Velo's report landed in the chat (draft cards stay where they are).
   const reload = useCallback(() => {
     data<{ messages: ChatMsg[] }>("messages.list", { ...thread, timeZone: timeZone() }).then(r => setMsgs(m => {
-      // Fresh history from the server; each card goes back after the message it followed.
-      const out = [...r.messages];
+      // Fresh newest page from the server, laid over any older pages already loaded; each card goes back after the message it followed.
+      const out = mergeNewest((m || []).filter(x => !x.draft), r.messages);
       let anchor: ChatMsg | undefined;
       const after = new Map<ChatMsg | undefined, ChatMsg[]>();
       for (const x of m || []) { if (x.draft) after.set(anchor, [...(after.get(anchor) || []), x]); else anchor = x; }
@@ -109,7 +111,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   useEffect(() => {
     // History, then drafts still waiting for a Send and calls still going.
     Promise.all([
-      data<{ messages: ChatMsg[] }>("messages.list", { ...thread, timeZone: timeZone() }).then(r => r.messages).catch(() => [] as ChatMsg[]),
+      data<{ messages: ChatMsg[]; more?: boolean }>("messages.list", { ...thread, timeZone: timeZone() }).then(r => { setMore(!!r.more); return r.messages; }).catch(() => [] as ChatMsg[]),
       // Drafts (texts, calls, posts) are Velo's; characters can't send anything.
       cid ? Promise.resolve([] as Draft[]) : data<{ drafts: Draft[] }>("drafts.list").then(r => r.drafts).catch(() => [] as Draft[]),
     ]).then(([m, d]) => {
@@ -133,7 +135,31 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     }, 4000);
     return () => clearInterval(t);
   }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [msgs, busy]);
+  // 📜 Newest 25 up front; scrolling to the top brings the next older 25 (the AI still gets its own, longer history).
+  const firstId = msgs?.find(m => m.id && !m.draft)?.id;
+  const { box: logBox, top, skip } = useOlder(more, firstId, async () => {
+    const first = msgs?.find(m => m.id && m.at && !m.draft);
+    if (!first?.at) return;
+    const r = await data<{ messages: ChatMsg[]; more?: boolean }>("messages.list", { ...thread, timeZone: timeZone(), before: first.at });
+    skip.current = true; setMsgs(m => prependOlder(m, r.messages)); setMore(!!r.more);
+  });
+  useEffect(() => { if (skip.current) { skip.current = false; return; } end.current?.scrollIntoView({ block: "end" }); }, [msgs, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 🧠 The AI should still see as much of the chat as before (up to ~40), even though only 25 are on screen:
+  // when fewer are loaded and there is more, the rest is fetched quietly (once) and put in front of what it is sent.
+  const moreRef = useRef(false);
+  moreRef.current = more;
+  const pad = useRef<{ before: string; turns: { role: "user" | "assistant"; content: string; fileId?: string }[] } | null>(null);
+  const withContext = async <T extends { role: "user" | "assistant"; content: string; fileId?: string }>(hist: T[]): Promise<T[]> => {
+    const first = msgsRef.current.find(m => m.id && m.at && !m.draft);
+    if (!moreRef.current || hist.length >= 40 || !first?.at) return hist;
+    if (pad.current?.before !== first.at) {
+      try {
+        const r = await data<{ messages: ChatMsg[] }>("messages.list", { ...thread, timeZone: timeZone(), before: first.at, limit: 40 });
+        pad.current = { before: first.at, turns: realMsgs(r.messages) };
+      } catch { return hist; }
+    }
+    return [...(pad.current?.turns || []), ...hist].slice(-60) as T[];
+  };
 
   // A call recap lands in the chat.
   useEffect(() => {
@@ -150,7 +176,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     const memo = () => {
       if (unsaved.current < 2 || document.visibilityState !== "hidden") return;
       unsaved.current = 0;
-      api("/api/velo", { mode: "memo", messages: realMsgs(msgsRef.current).slice(-40), timeZone: timeZone(), name, ...thread }).catch(() => {});
+      withContext(realMsgs(msgsRef.current)).then(h => api("/api/velo", { mode: "memo", messages: h.slice(-40), timeZone: timeZone(), name, ...thread })).catch(() => {});
     };
     document.addEventListener("visibilitychange", memo);
     return () => document.removeEventListener("visibilitychange", memo);
@@ -252,7 +278,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     const me = retry ? turn.current : ++turn.current;
     if (!retry || retry === 1) { setBusy(true); setErr(""); }
     try {
-      const r = await api<{ reply: string; replyId?: string; home?: boolean; homeMarker?: ChatMsg; changed?: boolean; drafts?: Draft[]; media?: Media[]; react?: string; ask?: { kind: "image" | "video"; description: string; with_me: boolean; with_them: boolean; of_person: string; same_moment: boolean }; brainDown?: boolean; by?: "claude" | "alt" }>("/api/velo", { mode: "chat", messages: realMsgs(next), timeZone: timeZone(), name, ...thread, saveReply: true, asks: true, ...(myId ? { replyTo: myId } : {}), ...(cont ? { continue: true } : {}), ...(retry ? { retry: true } : {}) }, { retry: false });
+      const r = await api<{ reply: string; replyId?: string; home?: boolean; homeMarker?: ChatMsg; changed?: boolean; drafts?: Draft[]; media?: Media[]; react?: string; ask?: { kind: "image" | "video"; description: string; with_me: boolean; with_them: boolean; of_person: string; same_moment: boolean }; brainDown?: boolean; by?: "claude" | "alt" }>("/api/velo", { mode: "chat", messages: await withContext(realMsgs(next)), timeZone: timeZone(), name, ...thread, saveReply: true, asks: true, ...(myId ? { replyTo: myId } : {}), ...(cont ? { continue: true } : {}), ...(retry ? { retry: true } : {}) }, { retry: false });
       if (turn.current !== me) return;
       if (r.brainDown) {
         setBusy(false);
@@ -480,7 +506,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
       const next = [...msgsRef.current, r.marker];
       setMsgs(next);
       // She files it away (summary, feelings, trust), then says something about it.
-      api("/api/velo", { mode: "memo", messages: realMsgs(next).slice(-40), timeZone: timeZone(), name, ...thread }).catch(() => {});
+      withContext(realMsgs(next)).then(h => api("/api/velo", { mode: "memo", messages: h.slice(-40), timeZone: timeZone(), name, ...thread })).catch(() => {});
       unsaved.current = 0;
       await respond(next);
     } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't end the scene."); }
@@ -509,7 +535,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
   const sendPic = async () => {
     setPicBusy(true); setErr("");
     try {
-      const r = await api<{ media?: Media[]; note?: string; ask?: typeof ask }>("/api/velo", { mode: "chat", messages: realMsgs(msgsRef.current), timeZone: timeZone(), name, ...thread, sendPhoto: true, asks: true });
+      const r = await api<{ media?: Media[]; note?: string; ask?: typeof ask }>("/api/velo", { mode: "chat", messages: await withContext(realMsgs(msgsRef.current)), timeZone: timeZone(), name, ...thread, sendPhoto: true, asks: true });
       // 📸 The prompt comes to you first, the same as any photo you asked for.
       if (r.ask) { setAsk(r.ask); setPicBusy(false); return; }
       const sent: ChatMsg[] = (r.media || []).filter(x => x.status !== "failed").map(media => ({ role: "assistant", content: mediaNote(media), media }));
@@ -645,7 +671,7 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
     if (!next || busy || holder?.peek || (!hot && Math.random() > 0.35)) return;
     setBusy(true);
     try {
-      const history = realMsgs(msgsRef.current.map(x => (x.media?.id === id ? { ...x, content: note } : x)));
+      const history = await withContext(realMsgs(msgsRef.current.map(x => (x.media?.id === id ? { ...x, content: note } : x))));
       const what = cur.kind === "image" ? "photo" : "video";
       // 🫣 Often it's just an emoji back — those are picked from a ready set, no model call needed.
       if (Math.random() < 0.3) {
@@ -846,7 +872,8 @@ export default function Chat({ userId, name, onChanged, added, onAdded, characte
       )}
       {peekSheet && character && <PeekSheet outfit={outfitPick} onOutfit={setOutfitPick} act={outfitAct} onAct={setOutfitAct} place={placePick} onPlace={setPlacePick} who={character.name} sheet={peekSheet} brains={brains} theirs={character.brain === "claude" ? "" : character.brain || ""} onChange={d => setPeekSheet(p => (p ? { ...p, description: d } : p))} onWriter={w => setPeekSheet(p => (p ? { ...p, writer: w } : p))} onRewrite={rewritePeek} onSend={sendPeek} onClose={() => setPeekSheet(null)} />}
       {sceneSheet && character && <SceneSheet key={fromPlan?.id || "new"} who={character.name} plan={fromPlan} onClose={() => { setSceneSheet(false); setFromPlan(null); }} onStart={startScene} />}
-      <div data-testid="chat-log" {...swipe} style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div ref={logBox} data-testid="chat-log" {...swipe} style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+        {more && <div ref={top} className="muted" style={{ textAlign: "center", fontSize: 12 }}>Loading earlier messages…</div>}
         {shown.map((m, i) => m.draft ? <DraftCard key={m.draft.id} d={m.draft} onReport={reload} /> : (
           <Selectable key={m.media?.id || m.id || i} id={m.id} selecting={selected} onStart={id => setSelected(new Set([id]))} onToggle={toggleSelect}>
             <Bubble showPrompt={studio} m={m} onEdit={editMsg} social={character && onSocial && socialOk(m.media) ? createSocial : undefined} openHandle={already(m.media)} onReactMsg={reactMsg} face={face(28)} onMedia={mediaArrived} onFailed={reload} onReact={react} who={who} onAnswer={x => setMsgs(list => (list || []).map(y => (y.media?.id === x.id ? { ...y, content: mediaNote({ ...y.media!, ...x }), media: { ...y.media!, ...x } } : y)))} />

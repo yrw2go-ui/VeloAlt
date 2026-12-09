@@ -24,7 +24,7 @@ import { studioVisitor } from "./studioVisit";
 
 
 export type Group = { id: string; title: string; member_ids: string[]; updated_at: string; scene_title: string | null; scene_details: string | null; scene_clock?: string; scene_set_time?: string; scene_started_at?: string | null; in_person_place?: string | null; catch_up?: Record<string, string> };
-export type GroupMsg = { id: string; speaker_id: string | null; content: string; created_at: string; peek?: boolean; media?: Media | null; reaction?: string | null; their_reactions?: Record<string, string>; private_to?: string | null };
+export type GroupMsg = { id: string; speaker_id: string | null; content: string; created_at: string; cur?: string; peek?: boolean; media?: Media | null; reaction?: string | null; their_reactions?: Record<string, string>; private_to?: string | null };
 const ALL = /\b(everyone|everybody|y'?all|you guys|guys|all of you|girls|ladies|both of you)\b/i;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -86,11 +86,11 @@ function theirReactions(v: unknown): Record<string, string> {
   return v && typeof v === "object" ? v as Record<string, string> : {};
 }
 
-export async function groupMessages(userId: string, groupId: string, limit = 200): Promise<GroupMsg[]> {
-  const rows = await sql()`select g.id, g.speaker_id, g.content, g.created_at, g.peek, g.private_to, g.reaction, g.their_reactions, md.id as media_id, md.kind as media_kind, md.status as media_status, md.description as media_description, mf.url as media_url
+export async function groupMessages(userId: string, groupId: string, limit = 200, before: string | null = null): Promise<GroupMsg[]> {
+  const rows = await sql()`select g.id, g.speaker_id, g.content, g.created_at, g.created_at::text as cur, g.peek, g.private_to, g.reaction, g.their_reactions, md.id as media_id, md.kind as media_kind, md.status as media_status, md.description as media_description, mf.url as media_url
     from chat_group_messages g left join velo_media md on md.id = g.media_id left join velo_files mf on mf.id = md.file_id
-    where g.group_id = ${groupId} and g.user_id = ${userId} order by g.created_at desc limit ${limit}`;
-  return rows.reverse().map(r => ({ id: String(r.id), speaker_id: r.speaker_id ? String(r.speaker_id) : null, content: String(r.content), created_at: String(r.created_at), ...(r.peek ? { peek: true } : {}), ...(r.private_to ? { private_to: String(r.private_to) } : {}),
+    where g.group_id = ${groupId} and g.user_id = ${userId} and (${before}::timestamptz is null or g.created_at < ${before}::timestamptz) order by g.created_at desc limit ${limit}`;
+  return rows.reverse().map(r => ({ id: String(r.id), speaker_id: r.speaker_id ? String(r.speaker_id) : null, content: String(r.content), created_at: String(r.created_at), cur: String(r.cur), ...(r.peek ? { peek: true } : {}), ...(r.private_to ? { private_to: String(r.private_to) } : {}),
     reaction: r.reaction || null, their_reactions: theirReactions(r.their_reactions),
     ...(r.media_id ? { media: { id: String(r.media_id), kind: r.media_kind, status: r.media_status, url: r.media_status === "done" ? r.media_url : null, description: r.media_description || null } as Media } : {}) }));
 }

@@ -1,4 +1,5 @@
 import { saveOutfit } from "../../lib/outfit";
+import { cleanCursor } from "../../lib/cursor";
 import { NextRequest, NextResponse } from "next/server";
 import { duePlans, setPlanStatus, planNow, planLater, arriving } from "../../lib/plans";
 import { readyIntros, acceptIntro, introWords, declineIntro, IntroError } from "../../lib/intros";
@@ -315,6 +316,9 @@ export async function POST(req: NextRequest) {
         // Velo's chat (no characterId) or one character's chat.
         const ch = b.characterId ? await getCharacterFor(me, String(b.characterId)) : null;
         if (b.characterId && !ch) return bad("That character wasn't found.");
+        // 📜 Newest 25 first; `before` pulls the next older page.
+        const before = cleanCursor(b.before);
+        const pageSize = Math.min(Math.max(Number(b.limit) || 25, 1), 100);
         let rows;
         try {
           rows = await db`select m.id, m.role, m.content, m.peek, m.reaction, m.their_reaction, m.created_at::text as at, f.id as file_id, f.url as file_url, f.thumb_url as file_thumb, f.name as file_name, f.content_type as file_type,
@@ -324,7 +328,7 @@ export async function POST(req: NextRequest) {
           left join velo_media md on md.id = m.media_id and md.user_id = m.user_id
           left join velo_files mf on mf.id = md.file_id
           left join velo_files mt on mt.id = md.thumb_file_id
-          where m.user_id = ${me} and m.character_id is not distinct from ${ch?.id || null} order by m.created_at desc, m.id desc limit 60`;
+          where m.user_id = ${me} and m.character_id is not distinct from ${ch?.id || null} and (${before}::timestamptz is null or m.created_at < ${before}::timestamptz) order by m.created_at desc, m.id desc limit ${pageSize}`;
         } catch (e) {
           if (!missingSchema(e)) throw e;
           // Picagram tables and newer media columns are not on this database yet. The old messages are.
@@ -334,7 +338,7 @@ export async function POST(req: NextRequest) {
           left join velo_media md on md.id = m.media_id and md.user_id = m.user_id
           left join velo_files mf on mf.id = md.file_id
           left join velo_files mt on mt.id = md.thumb_file_id
-          where m.user_id = ${me} and m.character_id is not distinct from ${ch?.id || null} order by m.created_at desc, m.id desc limit 60`;
+          where m.user_id = ${me} and m.character_id is not distinct from ${ch?.id || null} and (${before}::timestamptz is null or m.created_at < ${before}::timestamptz) order by m.created_at desc, m.id desc limit ${pageSize}`;
         }
         // 📅 What you two have on: a quiet line under a few of her messages, a 🚨 in the last hour.
         let tag: { text: string; urgent: boolean } | null = null;
@@ -356,7 +360,7 @@ export async function POST(req: NextRequest) {
             }
           } catch (e) { if (!missingSchema(e)) throw e; }
         }
-        return NextResponse.json({ messages: rows.reverse().filter(r => r.role === "user" || r.file_id || r.media_id || cleanTags(String(r.content))).map(r => ({ id: r.id, role: r.role, at: r.at,
+        return NextResponse.json({ more: rows.length >= pageSize, messages: rows.reverse().filter(r => r.role === "user" || r.file_id || r.media_id || cleanTags(String(r.content))).map(r => ({ id: r.id, role: r.role, at: r.at,
           ...(tag && carry.has(String(r.id)) ? { plan: tag } : {}), ...(r.peek ? { peek: true } : {}), content: r.role === "assistant" ? cleanTags(String(r.content)) : r.content, reaction: r.reaction || null, theirReaction: r.their_reaction || null,
           ...(r.file_id ? { file: { id: r.file_id, url: r.file_url, thumb: r.file_thumb || null, name: r.file_name, type: r.file_type } } : {}),
           ...(r.media_id ? { media: { id: r.media_id, kind: r.media_kind, status: r.media_status, url: r.media_status === "done" ? r.media_url : null, thumb: r.media_thumb || null, reaction: r.media_reaction || null, description: r.media_description || null, kept: !!r.media_kept, subject: r.media_subject || null, created_at: r.at, ...(r.media_social ? { social: true } : {}) } } : {}) })) });

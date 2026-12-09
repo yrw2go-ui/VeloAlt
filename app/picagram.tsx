@@ -22,6 +22,7 @@ import { cleanTraits, DEFAULT_TRAITS, type TraitKey } from "./lib/traits";
 import { stamp } from "./lib/when";
 import { confirmAsk } from "./lib/dialog";
 import { useSwipe } from "./lib/swipe";
+import { useOlder, mergeNewest, prependOlder } from "./lib/older";
 import { DmPlanSheet, DmPlanBar, ymd, type DmPlan } from "./dmplan";
 import { DmShootSheet } from "./dmshoot";
 
@@ -108,7 +109,7 @@ export default function Picagram({ name, userId, onChat, openProfile, onProfileO
       const before = fresh ? null : posts?.at(-1)?.created_at || null;
       const r = await api<{ posts: Post[] }>("/api/pica", { action: "feed", before });
       setPosts(p => (fresh || !p ? r.posts : [...p, ...r.posts.filter(x => !p.some(y => y.id === x.id))]));
-      setMore(r.posts.length >= 6);
+      setMore(r.posts.length >= 12);
     } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't load Picagram."); }
     loadingRef.current = false; setLoading(false);
   }, [posts]);
@@ -1117,6 +1118,7 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
   const [acc, setAcc] = useState<DmAccount | null>(null);
   const [brains, setBrains] = useState<{ id: string; label: string }[]>([]);
   const [msgs, setMsgs] = useState<DmMsg[] | null>(null);
+  const [more, setMore] = useState(false); // 📜 older messages still waiting on the server
   const [text, setText] = useState("");
   // 🗣️ Where the caret is, so "@…" is picked up as you type it.
   const [caret, setCaret] = useState(0);
@@ -1200,9 +1202,9 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
   // come back, the same way the chat does.
   const [waiting, setWaiting] = useState(0);
   useEffect(() => {
-    api<{ account: DmAccount; messages: DmMsg[]; brains?: { id: string; label: string }[] }>("/api/pica", { action: "dm.open", id })
+    api<{ account: DmAccount; messages: DmMsg[]; more?: boolean; brains?: { id: string; label: string }[] }>("/api/pica", { action: "dm.open", id })
       .then(r => {
-        setAcc(r.account); setMsgs(r.messages); setBrains(r.brains || []);
+        setAcc(r.account); setMsgs(r.messages); setMore(!!r.more); setBrains(r.brains || []);
         const last = r.messages[r.messages.length - 1];
         if (last?.role === "user" && last.created_at && Date.now() - Date.parse(last.created_at) < 3 * 60_000) setWaiting(Date.now());
       })
@@ -1215,12 +1217,20 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
       n++;
       const r = await api<{ messages: DmMsg[] }>("/api/pica", { action: "dm.open", id }).catch(() => null);
       const last = r?.messages[r.messages.length - 1];
-      if (r && last?.role === "assistant") { setMsgs(r.messages); setWaiting(0); clearInterval(t); }
+      if (r && last?.role === "assistant") { setMsgs(m => mergeNewest(m, r.messages)); setWaiting(0); clearInterval(t); }
       else if (n >= 30) { setWaiting(0); clearInterval(t); }
     }, 4000);
     return () => clearInterval(t);
   }, [waiting, id]);
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [msgs, busy]);
+  // 📜 Newest 25 up front; scrolling to the top brings the next older 25.
+  const firstId = msgs?.find(m => !m.id.startsWith("tmp-"))?.id;
+  const { box, top, skip } = useOlder(more, firstId, async () => {
+    const first = msgs?.find(m => !m.id.startsWith("tmp-"));
+    if (!first) return;
+    const r = await api<{ messages: DmMsg[]; more: boolean }>("/api/pica", { action: "dm.older", id, before: first.created_at });
+    skip.current = true; setMsgs(m => prependOlder(m, r.messages)); setMore(!!r.more);
+  });
+  useEffect(() => { if (skip.current) { skip.current = false; return; } end.current?.scrollIntoView({ block: "end" }); }, [msgs, busy]);
   const send = async () => {
     const t = hideSecrets(text.trim()).text;
     if (!t || busy) return;
@@ -1276,7 +1286,8 @@ function Thread({ id, onClose, onProfile, onHop }: { id: string; onClose: () => 
           </label>
         )}
       </div>
-      <div {...swipe} style={{ flex: 1, overflowY: "auto", padding: 14, display: "flex", flexDirection: "column", gap: 8, maxWidth: 560, width: "100%", margin: "0 auto" }}>
+      <div ref={box} {...swipe} style={{ flex: 1, overflowY: "auto", padding: 14, display: "flex", flexDirection: "column", gap: 8, maxWidth: 560, width: "100%", margin: "0 auto" }}>
+        {more && <div ref={top} className="muted" style={{ textAlign: "center", fontSize: 12 }}>Loading earlier messages…</div>}
         {msgs && !msgs.length && <div className="muted" style={{ textAlign: "center", marginTop: 24, fontSize: 14 }}>Say hi to {acc?.name || "her"} 👋</div>}
         {(msgs || []).map(m => {
           const bubble = (

@@ -19,10 +19,11 @@ import { MediaView, PromptCopy, ReactionBar, type Media } from "./media";
 import { MentionPicker, putName } from "./mention";
 import { StarButton, tapStar } from "./star";
 import { DmPlanSheet, DmPlanBar, ymd, type DmPlan } from "./dmplan";
+import { useOlder, mergeNewest, prependOlder } from "./lib/older";
 import { useDictation } from "./dictate";
 
 export type Group = { id: string; title: string; member_ids: string[]; updated_at: string; scene_title?: string | null; scene_details?: string | null; in_person_place?: string | null };
-type Msg = { id: string; speaker_id: string | null; content: string; created_at: string; pending?: boolean; peek?: boolean; media?: Media | null; reaction?: string | null; their_reactions?: Record<string, string>; private_to?: string | null };
+type Msg = { id: string; speaker_id: string | null; content: string; created_at: string; cur?: string; pending?: boolean; peek?: boolean; media?: Media | null; reaction?: string | null; their_reactions?: Record<string, string>; private_to?: string | null };
 const PEEK = /^\s*\*?\s*pe(e|a)k\s*\*?\s*[.!]?\s*$/i;
 
 // 😍 What someone reacted with, only if it's something we can actually show. Anything else in
@@ -63,6 +64,7 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
   const [bringSheet, setBringSheet] = useState<{ ids: string[]; place: string; busy: boolean; error?: string } | null>(null);
   const [peek, setPeek] = useState(false);
   const [msgs, setMsgs] = useState<Msg[] | null>(null);
+  const [more, setMore] = useState(false); // 📜 older messages still waiting on the server
   const [text, setText] = useState("");
   // 🗣️ Where the caret is, so "@…" is picked up as you type it.
   const [caret, setCaret] = useState(0);
@@ -84,7 +86,7 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
     try {
       const r = await api<{ plan: DmPlan }>("/api/groups", { action: "plan.add", id: group.id, today: ymd(), timeZone: timeZone(), name, ...p });
       setPlans(l => [...l, r.plan].sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time)));
-      await api<{ messages: Msg[] }>("/api/groups", { action: "messages", id: group.id }).then(x => setMsgs(x.messages)).catch(() => {});
+      await api<{ messages: Msg[] }>("/api/groups", { action: "messages", id: group.id }).then(x => setMsgs(m => mergeNewest(m, x.messages))).catch(() => {});
       setPlanOpen(false); unsaved.current++;
     } catch (e) { setPlanErr(e instanceof Error ? e.message : "Couldn't save it."); }
     setPlanBusy(false);
@@ -120,11 +122,19 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
   const nameOf = (id: string | null) => (id ? byId.get(id)?.name || said.get(id)?.name || null : null);
 
   useEffect(() => {
-    api<{ messages: Msg[]; members?: { id: string; name: string; portrait_url: string | null }[] }>("/api/groups", { action: "messages", id: group.id })
-      .then(r => { setMsgs(r.messages); if (r.members?.length) setSaid(new Map(r.members.map(m => [m.id, { name: m.name, portrait_url: m.portrait_url }]))); })
+    api<{ messages: Msg[]; more?: boolean; members?: { id: string; name: string; portrait_url: string | null }[] }>("/api/groups", { action: "messages", id: group.id })
+      .then(r => { setMsgs(r.messages); setMore(!!r.more); if (r.members?.length) setSaid(new Map(r.members.map(m => [m.id, { name: m.name, portrait_url: m.portrait_url }]))); })
       .catch(e => { setMsgs([]); setErr(e instanceof Error ? e.message : "Couldn't load the group."); });
   }, [group.id]);
-  useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }); }, [msgs, busy]);
+  // 📜 Newest 25 up front; scrolling to the top brings the next older 25.
+  const firstId = msgs?.find(m => !m.id.startsWith("tmp-"))?.id;
+  const { top, skip } = useOlder(more, firstId, async () => {
+    const first = msgs?.find(m => !m.id.startsWith("tmp-"));
+    if (!first?.cur) return;
+    const r = await api<{ messages: Msg[]; more?: boolean }>("/api/groups", { action: "messages", id: group.id, before: first.cur });
+    skip.current = true; setMsgs(m => prependOlder(m, r.messages)); setMore(!!r.more);
+  }, log);
+  useEffect(() => { if (skip.current) { skip.current = false; return; } log.current?.scrollTo({ top: log.current.scrollHeight }); }, [msgs, busy]);
 
   // 🧠 Leaving the group chat: each character saves her own memory of it.
   useEffect(() => {
@@ -199,7 +209,7 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
       // group rather than sending again, which would have everyone answer the same message twice.
       if (e instanceof TypeError || /fetch|network|load failed/i.test(String((e as Error)?.message))) {
         const back = await api<{ messages: Msg[] }>("/api/groups", { action: "messages", id: group.id }).catch(() => null);
-        if (back?.messages?.length) { setMsgs(back.messages); unsaved.current++; }
+        if (back?.messages?.length) { setMsgs(m => mergeNewest(m, back.messages)); unsaved.current++; }
         else { setMsgs(m => (m || []).filter(x => x !== mine)); setText(t); setErr("That didn't go — send it again."); }
       } else setErr(e instanceof Error ? e.message : "No one answered.");
     }
@@ -302,6 +312,7 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
         </div>
       )}
       <div ref={log} data-testid="group-log" style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+        {more && <div ref={top} className="muted" style={{ textAlign: "center", fontSize: 12 }}>Loading earlier messages…</div>}
         {msgs && !msgs.length && <div className="muted" style={{ textAlign: "center", fontSize: 14, marginTop: 24 }}>Say hi to everyone 👋<br /><span style={{ fontSize: 12 }}>Mention someone by name to hear from her, or say &quot;you guys&quot; for everyone.</span></div>}
         {(msgs || []).map(m => <Selectable key={m.id} id={m.id.startsWith("tmp-") ? undefined : m.id} selecting={selected} onStart={id => setSelected(new Set([id]))} onToggle={toggleSelect}>{(() => {
           const c = m.speaker_id ? byId.get(m.speaker_id) : null;
@@ -515,7 +526,7 @@ export function GroupChat({ group: initial, chars, name, brains = [], onDeleted,
         try {
           const r = await api<{ group: Group }>("/api/groups", { action: "plan.start", id: group.id, planId: p.id, today: ymd(), name });
           setGroup(g => ({ ...g, ...r.group }));
-          await api<{ messages: Msg[] }>("/api/groups", { action: "messages", id: group.id }).then(x => setMsgs(x.messages)).catch(() => {});
+          await api<{ messages: Msg[] }>("/api/groups", { action: "messages", id: group.id }).then(x => setMsgs(m => mergeNewest(m, x.messages))).catch(() => {});
           unsaved.current++; return true;
         } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't start it."); return false; }
       }} plans={plans} onChange={pid => setPlans(l => l.filter(x => x.id !== pid))} call={(pid, status) => api("/api/groups", { action: "plan.set", id: group.id, planId: pid, status })} />

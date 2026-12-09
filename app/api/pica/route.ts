@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { cleanCursor } from "../../lib/cursor";
 import { resolveCaller } from "../../lib/caller";
 import { allow } from "../../lib/rateLimit";
 import { missingSchema, sql } from "../../lib/db";
@@ -13,7 +14,7 @@ import { askToPost, pictureOf, postedAnyway } from "../../lib/proConsent";
 import { walletFor } from "../../lib/giftsDb";
 import { dmPlans, addDmPlan, setDmPlan, PlanError } from "../../lib/picaPlans";
 import { shootState, startShoot, payShoot, endShoot } from "../../lib/picaShoot";
-import { dmThreads, dmUnread, dmOpen, dmSend, dmSendPhoto, dmPhotoMake, dmBrain, dmMyPhotoDraft, dmMyPhoto, dmSendMine, DmError, dmDelete, dmEdit } from "../../lib/picaDm";
+import { dmThreads, dmUnread, dmOpen, dmOlder, dmSend, dmSendPhoto, dmPhotoMake, dmBrain, dmMyPhotoDraft, dmMyPhoto, dmSendMine, DmError, dmDelete, dmEdit } from "../../lib/picaDm";
 import { ensurePicaDays, picaFeed, picaComments, picaLike, picaSeen, picaComment, picaPost, picaLooked, picaFollow, picaProfile, picaSave, picaSetAvatar, picaRefs, picaSavedList, picaFollowing, picaBefriend, picaCounts, picaDeletePost, picaCreateAccount, picaPictureAbout, picaRedoDraft, picaRedo, picaWithMe, picaMe, picaMeBio, picaBio, picaPersona, picaLives, picaName, picaHandle, picaCaption, picaCharacters, picaHide, accountFor, picaNew, picaNewPost, picaFromPhoto, myPhotoDraft, newFaces, picaDeleteAccount, PicaLimit, picaCommentEdit } from "../../lib/picagram";
 
 // 📸 Picagram. POST { action, ... }:
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest) {
           if (!any) await ensurePicaDays(me, 0).catch(e => console.error("pica: first", e instanceof Error ? e.message : e));
           else after(() => ensurePicaDays(me, active ? 2 : 0).then(() => {}, e => console.error("pica: catch up", e instanceof Error ? e.message : e)));
         }
-        return NextResponse.json({ posts: await picaFeed(me, before, 6) });
+        return NextResponse.json({ posts: await picaFeed(me, before, 12) });
       }
       case "counts": return NextResponse.json({ counts: await picaCounts(me, Array.isArray(b.ids) ? b.ids.map(String) : []) });
       // 🗑 The post, and the picture with it only if they said so.
@@ -98,6 +99,7 @@ export async function POST(req: NextRequest) {
         } catch (e) { if (e instanceof BizError) return bad(e.message); throw e; }
       }
       case "dm.threads": return NextResponse.json({ threads: await dmThreads(me) });
+      case "dm.older": return UUID.test(id) ? NextResponse.json(await dmOlder(me, id, cleanCursor(b.before))) : bad("Unknown account.");
       case "dm.open": return UUID.test(id) ? NextResponse.json(await dmOpen(me, id)) : bad("Unknown account.");
       // 📸 A photo of you: the description to check (step 1), then exactly that (step 2).
       case "me.draft": {
