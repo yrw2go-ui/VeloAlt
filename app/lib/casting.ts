@@ -10,7 +10,7 @@ import { getCharacterFor, type Character } from "./characters";
 import { cleanTraits } from "./traits";
 import { brainFor } from "./whichBrain";
 import { studioName, payModels, BizError, MAX_FEE } from "./shootBiz";
-import { bringTogether, getGroup } from "./groups";
+import { bringTogether, getGroup, endGroupInPerson } from "./groups";
 import { awayFor, awayText } from "./picagram";
 import { clock12, DAYS, type Work } from "./work";
 
@@ -712,7 +712,9 @@ export async function startCastingShoot(userId: string, eventId: string, personN
   const [ev] = await sql()`select character_ids, day::text as day from todo_events where id = ${eventId} and user_id = ${userId}`;
   if (!ev && c.started_group) return { groupId: String(c.started_group) }; // already started (a second tap): just open it
   if (!ev) throw new BizError("That event wasn't found.");
-  const ids = ((ev.character_ids as string[]) || []).map(String);
+  // Only the people booked on this call are ever in its shoot, whoever else got added to the event.
+  const booked = new Set((await sql()`select character_id from pica_casting_apps where casting_id = ${c.id} and user_id = ${userId} and status = 'booked' and character_id is not null`).map(r => String(r.character_id)));
+  const ids = ((ev.character_ids as string[]) || []).map(String).filter(id => booked.has(id));
   if (!ids.length) throw new BizError("Nobody is booked yet.");
   // 🧍 Late bookings on a shoot that's already running: tapping Start brings them into that group.
   if (await joinRunningShoot(userId, String(c.id), ids, personName).catch(() => false)) {
@@ -745,6 +747,38 @@ export async function castingList(userId: string): Promise<CastRow[]> {
     signed: Number(r.signed), booked: Number(r.booked), unpaid: Number(r.unpaid), closed: !!r.closed_at, cancelled: !!r.cancelled }));
 }
 
+/** 🧹 The shoot is over (closed or cancelled): everything that said it was on comes down together. The in-person banner
+ *  (the group at the studio, or a one-on-one visit there), the appointments on Today, and anyone who signed up but was
+ *  never booked is told she wasn't part of it. Only the people booked were ever in the shoot. */
+async function wrapUpShoot(userId: string, c: { id: string; title: unknown; day: unknown }, bookedIds: string[], how: "closed" | "cancelled"): Promise<void> {
+  const title = String(c.title || ""), day = c.day ? String(c.day) : "";
+  const studio = await studioName(userId).catch(() => "");
+  // 🧍 The group is still together at the studio: send everyone home, and say why.
+  const [row] = await sql()`select started_group from pica_castings where id = ${c.id} and user_id = ${userId}`.catch(() => []);
+  const g = row?.started_group ? await getGroup(userId, String(row.started_group)).catch(() => null) : null;
+  if (g && g.in_person_place != null) {
+    await endGroupInPerson(userId, g).catch(() => null);
+    await sql()`insert into chat_group_messages (group_id, user_id, content) values (${g.id}, ${userId}, ${how === "closed" ? `📸 The "${title}" shoot is over.` : `🚫 The "${title}" shoot was cancelled.`})`.catch(() => {});
+  }
+  if (bookedIds.length) {
+    // 🧍 A one-on-one visit at the studio ends too.
+    await sql()`update chat_in_person set ended_at = now() where user_id = ${userId} and character_id = any(${bookedIds}::uuid[]) and ended_at is null
+      and (place ilike '%studio%' or place ilike '%shoot%' or place ilike ${`%${title.replace(/[%_]/g, "")}%`} or (${studio} <> '' and place ilike ${`%${studio.replace(/[%_]/g, "")}%`}))`.catch(() => {});
+    // 📅 Their appointments for this shoot come off Today.
+    await sql()`update chat_plans set status = ${how === "closed" ? "done" : "skipped"} where user_id = ${userId} and character_id = any(${bookedIds}::uuid[]) and status = 'planned'
+      and (${day || null}::date is null or day = ${day || null}::date)
+      and (title ilike '%shoot%' or details ilike '%shoot%' or title ilike '%casting%' or title ilike ${`%${title.replace(/[%_]/g, "")}%`} or (${studio} <> '' and (title ilike ${`%${studio.replace(/[%_]/g, "")}%`} or details ilike ${`%${studio.replace(/[%_]/g, "")}%`})))`.catch(() => {});
+  }
+  // 📅 Any leftover event for it (a copy made when someone was added late) goes too.
+  await sql()`delete from todo_events where user_id = ${userId} and title = ${`📸 ${title}`.slice(0, 120)} and (${day || null}::date is null or day = ${day || null}::date)`.catch(() => {});
+  // 🙅 She signed up but was never booked: she was not in it, and she knows.
+  const left = await sql()`select character_id from pica_casting_apps where casting_id = ${c.id} and user_id = ${userId} and character_id is not null and decision = 'yes' and status = 'applied'`.catch(() => []);
+  for (const a of left) {
+    await say(userId, String(a.character_id), "user", `📸 The "${title}" casting call has ${how === "closed" ? "closed and the shoot is done" : "been cancelled"}. You signed up but you were never booked, so you were NOT part of that shoot: you weren't there, you didn't model, and you weren't paid. Don't talk as if you were.`).catch(() => {});
+  }
+  await sql()`update pica_casting_apps set status = 'cancelled' where casting_id = ${c.id} and user_id = ${userId} and status = 'applied' and decision = 'yes'`.catch(() => {});
+}
+
 /** ✅ Close a casting call: everyone booked who hasn't been paid is paid, its Today event is cleared, and everyone
  *  booked is told the shoot happened — whether or not it really did. */
 export async function closeCasting(userId: string, castingId: string, personName = ""): Promise<{ paid: number; people: number }> {
@@ -767,6 +801,7 @@ export async function closeCasting(userId: string, castingId: string, personName
     if (a.character_id) await say(userId, String(a.character_id), "user", line).catch(() => {});
     else if (a.account_id) await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.account_id}, 'assistant', ${`Thanks for the shoot${Number(c.fee) ? " and the payment" : ""}! It was great. 🙏`})`.catch(() => {});
   }
+  await wrapUpShoot(userId, { id: String(c.id), title: c.title, day: c.day }, apps.map(a => (a.character_id ? String(a.character_id) : "")).filter(Boolean), "closed");
   return { paid: total, people: apps.length };
 }
 
@@ -797,5 +832,6 @@ export async function cancelCasting(userId: string, castingId: string, personNam
   await sql()`update pica_castings set closed_at = now(), cancelled = true, event_id = null where id = ${c.id}`;
   if (c.event_id) await sql()`delete from todo_events where id = ${c.event_id} and user_id = ${userId}`.catch(() => {});
   if (refund > 0) await sql()`update users set wallet = wallet + ${refund} where id = ${userId}`;
+  await wrapUpShoot(userId, { id: String(c.id), title: c.title, day: c.day }, apps.map(a => (a.character_id ? String(a.character_id) : "")).filter(Boolean), "cancelled");
   return { told: apps.length, refund };
 }
