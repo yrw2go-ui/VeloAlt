@@ -9,7 +9,7 @@ import { brainForCharacter } from "./whichBrain";
 import { getCharacterFor, type Character } from "./characters";
 import { cleanTraits } from "./traits";
 import { brainFor } from "./whichBrain";
-import { studioName, payModels, BizError, MAX_FEE } from "./shootBiz";
+import { studioName, payModels, BizError, MAX_FEE, GIG_FLOW } from "./shootBiz";
 import { bringTogether, getGroup, endGroupInPerson } from "./groups";
 import { awayFor, awayText } from "./picagram";
 import { clock12, DAYS, type Work } from "./work";
@@ -313,7 +313,7 @@ export async function createCasting(userId: string, input: CastIn, personName = 
     if (yes) {
       signed++;
       // Context as user + HER own signup line as assistant so the brain owns the decision
-      await say(userId, c.id, "user", `📣 Casting call from ${agency} on Pica: "${call.title}" — look: ${call.attire || "not specified"} (${BOLD_LABELS[call.boldness]}); pay: ${call.fee ? money(call.fee) : "none"}; when: ${whenText(call.day, call.time)}${clash === "work" ? " — that's during your work, so you'd have to call off" : clash === "class" ? " — that's during your class, so you'd have to skip" : ""}. ${explicit ? explicit + " " : ""}${personName || "They"} runs the agency. You chose to sign up. Reply as yourself.`);
+      await say(userId, c.id, "user", `📣 Casting call from ${agency} on Pica: "${call.title}" — look: ${call.attire || "not specified"} (${BOLD_LABELS[call.boldness]}); pay: ${call.fee ? money(call.fee) : "none"}; when: ${whenText(call.day, call.time)}${clash === "work" ? " — that's during your work, so you'd have to call off" : clash === "class" ? " — that's during your class, so you'd have to skip" : ""}. ${explicit ? explicit + " " : ""}${personName || "They"} runs the agency. You chose to sign up. ${GIG_FLOW} Reply as yourself.`);
       if (far) await say(userId, c.id, "user", `✈️${FLY_NOTE}`);
       await say(userId, c.id, "assistant", reason);
     }
@@ -576,7 +576,7 @@ export async function bookApplicant(userId: string, appId: string, personName = 
     return true;
   }
   // Remind them they already signed up, then that they were booked — so they don't deny the signup
-  await say(userId, String(upd.character_id), "user", `📣 You're booked. You already signed up for "${c?.title}" at ${await studioName(userId)}${when ? `, ${when}` : ""}${Number(c?.fee) ? ` (${money(Number(c.fee))})` : ""}, and ${personName || "they"} just picked you. It's on your Today list with anyone else who's booked. ${explicit ? explicit + " " : ""}This is real — you applied and got the job. React the way you really would.`);
+  await say(userId, String(upd.character_id), "user", `📣 You're booked. You already signed up for "${c?.title}" at ${await studioName(userId)}${when ? `, ${when}` : ""}${Number(c?.fee) ? ` (${money(Number(c.fee))})` : ""}, and ${personName || "they"} just picked you. It's on your Today list with anyone else who's booked. ${explicit ? explicit + " " : ""}This is real — you applied and got the job. ${GIG_FLOW} React the way you really would.`);
   await addToShootEvent(userId, String(upd.casting_id), String(upd.character_id), personName).catch(() => {});
   return true;
 }
@@ -716,8 +716,10 @@ export async function startCastingShoot(userId: string, eventId: string, personN
   const booked = new Set((await sql()`select character_id from pica_casting_apps where casting_id = ${c.id} and user_id = ${userId} and status = 'booked' and character_id is not null`).map(r => String(r.character_id)));
   const ids = ((ev.character_ids as string[]) || []).map(String).filter(id => booked.has(id));
   if (!ids.length) throw new BizError("Nobody is booked yet.");
+  const tellFlow = () => Promise.all(ids.map(id => say(userId, id, "user", `📸 The shoot "${String(c.title)}" is starting. ${GIG_FLOW}`).catch(() => {})));
   // 🧍 Late bookings on a shoot that's already running: tapping Start brings them into that group.
   if (await joinRunningShoot(userId, String(c.id), ids, personName).catch(() => false)) {
+    await tellFlow();
     await sql()`delete from todo_events where id = ${eventId} and user_id = ${userId}`;
     const [now] = await sql()`select started_group from pica_castings where id = ${c.id}`;
     return { groupId: String(now.started_group) };
@@ -726,6 +728,7 @@ export async function startCastingShoot(userId: string, eventId: string, personN
     const gone = await awayFor(userId, id).catch(() => null);
     if (gone) { const [ch] = await sql()`select name from chat_characters where id = ${id}`; throw new BizError(awayText(String(ch?.name || "She"), gone)); }
   }
+  await tellFlow();   // goes in before they're brought together, so the group catch-up carries it
   const finish = (gid?: string) => sql()`delete from todo_events where id = ${eventId} and user_id = ${userId}`.then(() => sql()`update pica_castings set started_group = ${gid || null} where id = ${c.id}`);
   if (ids.length < 2) { await finish(); return { characterId: ids[0] }; } // just one booked: it's her chat
   const g = await bringTogether(userId, ids[0], ids.slice(1), `${await studioName(userId)} studio — ${String(c.title)}`.slice(0, 120), personName);

@@ -84,6 +84,9 @@ const NAMES = ["lens.and.light", "studio_regular", "fashionbyjay", "mari.models"
 export type ProTag = { studio: string; models: string[]; paid: number };
 
 /** 📸 Put one shot from the shoot on Pica as a professional post from your studio. */
+/** 📸 How a modeling gig works, told to every model each time one is posted, booked or started: the shots are the product, and posting them is the whole payoff. */
+export const GIG_FLOW = "HOW THIS GIG WORKS: during the shoot the pictures get taken and shown in the group chat. After that they are posted on Pica through the studio's model page, under the studio's name, with the models credited. That posting is the point of the job: it is how the gig pays off for the agency, and it is why the pictures go up. If the pictures never get posted, the agency earns nothing from the shoot and the gig doesn't pay off. So don't be confused or surprised that the shots appear in the group and then show up on Pica; it is normal, expected and part of what you agreed to.";
+
 /** 💵 What the studio earns for every pro picture posted on Pica. */
 export const POST_EARNS = 1500;
 
