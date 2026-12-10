@@ -473,11 +473,12 @@ function Main({ userId, onOut }: { userId: string; onOut: () => void }) {
                 ? <img src={dropIn.portrait} alt="" width={52} height={52} style={{ width: 52, height: 52, borderRadius: "50%", objectFit: "cover" }} />
                 : <span style={{ fontSize: 34 }}>{dropIn.kind === "door" ? "🔔" : "🏡"}</span>}
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 800, fontSize: 17 }}>{dropIn.kind === "over" ? `${dropIn.who} saw your car` : dropIn.kind === "back" ? `${dropIn.who} is at your back door` : `${dropIn.who} is at your door`}</div>
-                <div className="muted" style={{ fontSize: 12 }}>{dropIn.kind === "over" ? "She's asking you over." : dropIn.kind === "back" ? "Round the back, where nobody sees her." : "She lives a few doors down."}</div>
+                <div style={{ fontWeight: 800, fontSize: 17 }}>{dropIn.away ? `${dropIn.who} called by` : dropIn.kind === "over" ? `${dropIn.who} saw your car` : dropIn.kind === "back" ? `${dropIn.who} is at your back door` : `${dropIn.who} is at your door`}</div>
+                <div className="muted" style={{ fontSize: 12 }}>{dropIn.away ? "Nobody was home to answer." : dropIn.kind === "over" ? "She's asking you over." : dropIn.kind === "back" ? "Round the back, where nobody sees her." : "She lives a few doors down."}</div>
               </div>
             </div>
-            <div data-testid="dropin-line" style={{ fontSize: 15, padding: "10px 12px", borderRadius: 12, background: "var(--surface2)" }}>{dropIn.line}</div>
+            {/* Away: her "saw your car / come over" line would contradict being out, so it isn't shown. */}
+            {!dropIn.away && <div data-testid="dropin-line" style={{ fontSize: 15, padding: "10px 12px", borderRadius: 12, background: "var(--surface2)" }}>{dropIn.line}</div>}
             {dropIn.hosting && dropIn.kind !== "over" && (
               <div data-testid="dropin-hosting" style={{ fontSize: 12, padding: "8px 10px", borderRadius: 10, background: "rgba(245,158,11,.15)", border: "1px solid rgba(245,158,11,.45)" }}>
                 ⚠️ {dropIn.hosting.name} is here with you. Open that door and they might end up meeting.
