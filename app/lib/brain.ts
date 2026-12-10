@@ -36,6 +36,7 @@ import { sceneClockNote } from "./sceneClock";
 import { inPersonFor, inPersonNote, homeNote, LIVE_IN_NOTE, HOME } from "./inPerson";
 import { NEIGHBOR_NOTE } from "./neighbor";
 import { inviteNote } from "./meetups";
+import { pointsAtPost, lookCandidates, lookNote, LOOK_TOOL, runLook, type LookPost } from "./picaLook";
 import { myRefs, picaNote, picaHandleNote, awayFor, stayFor } from "./picagram";
 /** How many recent scenes (2 weeks) with her got pushed from their planned time. */
 async function pushedLately(userId: string, sceneId: string): Promise<number> {
@@ -288,6 +289,8 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
   }[mode];
   // 📞💬 Calls (with Velo or a character) have the text chat with them in mind.
   const chatLog = mode === "talk" ? await chatLogNote(caller.userId, cid, today.tz, ch?.name || "Velo").catch(e => { console.error("velo: chat log", e instanceof Error ? e.message : e); return ""; }) : "";
+  // 👀 They pointed her at a Picagram post: she may go look (her choice), only at theirs or a friend's.
+  const lookPosts: LookPost[] = ch && !group && (mode === "chat" || mode === "sms" || mode === "talk") && pointsAtPost(String(lastSaid)) ? await lookCandidates(caller.userId, ch).catch(() => []) : [];
   const system: Anthropic.TextBlockParam[] = [
     // The persona never changes, so it's cached across everyone's chats.
     ch ? { type: "text", text: characterPrompt(ch, name, !!u?.adult_confirmed_at, arc ? await feelingsFor(caller.userId, ch.id).catch(() => "") : "", talkWords(u), ch ? await cameAround(caller.userId, ch.id).catch(() => false) : false, spoil?.flirty || 0), cache_control: { type: "ephemeral" } } : { type: "text", text: veloSystem(talkWords(u)), cache_control: { type: "ephemeral" } },
@@ -339,6 +342,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
         ch?.neighbor && !ch?.live_in ? NEIGHBOR_NOTE : "",
         ch && !group && !together && (mode === "chat" || mode === "talk") ? await inviteNote(caller.userId, ch.id, name).catch(() => "") : "",
         ch && mode !== "memo" && mode !== "remember" ? await picaNote(caller.userId, ch, name).catch(() => "") : "",
+        lookPosts.length ? lookNote(lookPosts, name || "") : "",
         ch ? await picaHandleNote(caller.userId, ch).catch(() => "") : "",
         scene ? sceneClockNote(scene, today.tz, scene.clock === "now" && scene.planned_time ? await pushedLately(caller.userId, scene.id).catch(() => 0) : 0) : "",
         ch && mode !== "remember" && mode !== "memo" ? await placesNote(caller.userId, ch.works_at, opts.messages.slice(-6).map(m => m.content), !!ch.live_in).catch(() => "") : "",
@@ -430,6 +434,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
     ...MEMORY_TOOLS, ...REMINDER_TOOLS, ...(proTools?.tools || []),
     ...(search ? [{ type: "web_search_20260209" as const, name: "web_search" as const, max_uses: 5, user_location: { type: "approximate" as const, timezone: today.tz } }] : []),
   ];
+  if (tools && lookPosts.length) tools.push(LOOK_TOOL(name || "them"));
   let reply = "";
   // 😮 Her reaction to their last message. Taken off the front of the reply the moment it arrives,
   // because a reaction on its own IS an answer — otherwise an empty-looking reply gets asked again.
@@ -490,6 +495,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
         })()
         : name === "plan_hangout" && ch ? await runPlanTool(caller.userId, ch.id, input, today.date)
         : name === "text_them_later" && ch ? (promisedNow = true, await runPromiseTool(caller.userId, ch.id, input, today.tz))
+        : name === "look_at_pica_post" && lookPosts.length ? runLook(lookPosts, input)
         : isMemoryTool(name) ? await runMemoryTool(caller, name, input, cid)
         : isReminderTool(name) && !ch ? await runReminderTool(caller, name, input, today.tz)
         : isProTool(name) && pro ? await runProTool(caller, name, input, drafts)
