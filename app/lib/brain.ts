@@ -35,6 +35,7 @@ import { workNow } from "./work";
 import { sceneClockNote } from "./sceneClock";
 import { inPersonFor, inPersonNote, homeNote, LIVE_IN_NOTE, HOME } from "./inPerson";
 import { NEIGHBOR_NOTE } from "./neighbor";
+import { inviteNote } from "./meetups";
 import { myRefs, picaNote, picaHandleNote, awayFor, stayFor } from "./picagram";
 /** How many recent scenes (2 weeks) with her got pushed from their planned time. */
 async function pushedLately(userId: string, sceneId: string): Promise<number> {
@@ -336,6 +337,7 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
         ch?.live_in && !together && mode !== "remember" && mode !== "memo" ? `${LIVE_IN_NOTE} Right now you're out — so this is a text to them.` : "",
         ch?.live_in && together && together.place === HOME ? LIVE_IN_NOTE : "",
         ch?.neighbor && !ch?.live_in ? NEIGHBOR_NOTE : "",
+        ch && !group && !together && (mode === "chat" || mode === "talk") ? await inviteNote(caller.userId, ch.id, name).catch(() => "") : "",
         ch && mode !== "memo" && mode !== "remember" ? await picaNote(caller.userId, ch, name).catch(() => "") : "",
         ch ? await picaHandleNote(caller.userId, ch).catch(() => "") : "",
         scene ? sceneClockNote(scene, today.tz, scene.clock === "now" && scene.planned_time ? await pushedLately(caller.userId, scene.id).catch(() => 0) : 0) : "",

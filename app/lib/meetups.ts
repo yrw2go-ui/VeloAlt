@@ -87,3 +87,16 @@ export async function runInvites(): Promise<number> {
   }
   return sent;
 }
+
+/** 🧭 Her own invite is still the live thing, and the chat alone doesn't say whose way the visit goes. This says it, so when they
+ *  answer ("sure") she doesn't flip it round — asking to swing by THEIR place, then telling them to come over to hers. */
+export async function inviteNote(userId: string, characterId: string, name: string): Promise<string> {
+  const [i] = await sql()`select kind from chat_invites i where i.user_id = ${userId} and i.character_id = ${characterId} and i.created_at > now() - interval '8 hours'
+    and not exists (select 1 from chat_in_person p where p.user_id = ${userId} and p.character_id = ${characterId} and p.started_at > i.created_at)
+    order by i.created_at desc limit 1`;
+  const them = name || "they";
+  if (i?.kind === "yours") return `🧭 YOUR OWN INVITE IS STILL LIVE: you asked if you could swing by THEIR place, and ${them} is at home. YOU are the one travelling to ${them} — never the other way round. If they said yes, you're getting ready or on your way: talk about leaving, how long it'll take, being there soon. You are NOT at your own home waiting for them, and you are NOT inside their house yet — never tell them to "come over", never describe yourself in a room of their home (their mancave, back door, porch…) before you've arrived.`;
+  if (i?.kind === "mine") return `🧭 YOUR OWN INVITE IS STILL LIVE: you asked ${them} to come to YOUR place, so you're at home and they're the one travelling. If they said yes, you're waiting for them: tell them how to get in or what to bring, talk about their arrival. Never describe their house as if you were in it.`;
+  if (i?.kind === "out") return `🧭 YOUR OWN INVITE IS STILL LIVE: you asked ${them} to meet out somewhere, so neither of you is at home — you're both heading there. If they said yes, settle where and when and talk about getting there; don't describe being at either of your homes.`;
+  return "";
+}
