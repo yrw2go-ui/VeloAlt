@@ -820,12 +820,14 @@ export async function cancelCasting(userId: string, castingId: string, personNam
   for (const a of apps) {
     const owes = !!a.paid && back > 0;
     if (owes) refund += back;
-    const note = `🚫 ${personName || "They"} cancelled the "${c.title}" shoot at ${agency}${when ? ` (${when})` : ""}. ${owes ? `You'd already been paid, so you owe back half of it (${money(back)}) — it's been taken care of. ` : ""}Nobody asked you to answer. Only if they bring it up or you talk, react the way you really would — upset, disappointed or indifferent, depending on your personality and how you feel about them.`;
+    // Cancelling is always a third party's call (the client or the studio behind the shoot), never theirs.
+    const by = `a third party (the client behind the shoot), not ${personName || "them"}: ${personName || "they"} had no say in it`;
+    const note = `🚫 The "${c.title}" shoot at ${agency}${when ? ` (${when})` : ""} was cancelled by ${by}. ${owes ? `You'd already been paid in advance, so you give back half of it (${money(back)}) — it's been taken care of. ` : "You hadn't been paid yet, so you owe nothing and give nothing back. "}Nobody asked you to answer. Only if they bring it up or you talk, react the way you really would — upset, disappointed or indifferent, depending on your personality and how you feel about them. Don't blame ${personName || "them"} for it.`;
     if (a.character_id) await say(userId, String(a.character_id), "user", note).catch(() => {});
     else if (a.account_id) {
       const [ac] = await sql()`select traits from pica_accounts where id = ${a.account_id} and user_id = ${userId}`.catch(() => []);
       const cold = Number(cleanTraits(ac?.traits).coldness) >= 6;
-      await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.account_id}, 'assistant', ${cold ? `Okay, saw the shoot was cancelled. Fine.${owes ? ` I'll send back half (${money(back)}).` : ""}` : `Oh no, the "${c.title}" shoot got cancelled? That's disappointing.${owes ? ` I'll send half back (${money(back)}).` : ""}`})`.catch(() => {});
+      await sql()`insert into pica_dms (user_id, account_id, role, content) values (${userId}, ${a.account_id}, 'assistant', ${cold ? `Okay, saw the shoot was cancelled by the client. Fine.${owes ? ` I'll send back half of what I was paid in advance (${money(back)}).` : ""}` : `Oh no, the "${c.title}" shoot got cancelled by the client? That's disappointing.${owes ? ` I'll send half of my advance back (${money(back)}).` : ""}`})`.catch(() => {});
     }
   }
   await sql()`update pica_casting_apps set status = 'cancelled' where casting_id = ${c.id} and user_id = ${userId} and status = 'booked'`;
