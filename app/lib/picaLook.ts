@@ -5,10 +5,11 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { sql } from "./db";
 import { friendsOf } from "./friends";
 import type { Character } from "./characters";
+import { proTags } from "./shootBiz";
 
 export { pointsAtPost } from "./picaLookWords";
 
-export type LookPost = { id: string; who: string; mine: boolean; caption: string; photo: string; at: string; kind: string };
+export type LookPost = { id: string; who: string; mine: boolean; caption: string; photo: string; at: string; kind: string; pro?: string };
 
 /** Their own recent posts and recent posts by the women she knows (two weeks back). */
 export async function lookCandidates(userId: string, ch: Pick<Character, "id" | "name" | "backstory">): Promise<LookPost[]> {
@@ -20,7 +21,9 @@ export async function lookCandidates(userId: string, ch: Pick<Character, "id" | 
     where p.user_id = ${userId} and p.author_id = any(${friendIds}::uuid[]) and not coalesce(c.pica_hidden, false) and p.created_at <= now() and p.created_at > now() - interval '14 days'
     order by p.created_at desc limit 6`.catch(() => []) : [];
   const shape = (r: Record<string, unknown>, mineIt: boolean): LookPost => ({ id: String(r.id), who: mineIt ? "them" : String(r.who), mine: mineIt, caption: String(r.caption || ""), photo: String(r.photo || ""), at: String(r.at), kind: String(r.kind || "") });
-  return [...mine.map(r => shape(r, true)), ...theirs.map(r => shape(r, false))];
+  // 💼 Their pro modeling posts are theirs too: personal posts and shoot posts are both "mine".
+  const pro = await proTags(mine.map(r => String(r.id))).catch(() => new Map());
+  return [...mine.map(r => ({ ...shape(r, true), ...(pro.get(String(r.id)) ? { pro: pro.get(String(r.id))!.studio } : {}) })), ...theirs.map(r => shape(r, false))];
 }
 
 const ago = (at: string) => { const h = Math.round((Date.now() - Date.parse(at)) / 3600_000); return h < 1 ? "just now" : h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`; };
@@ -28,7 +31,7 @@ const ago = (at: string) => { const h = Math.round((Date.now() - Date.parse(at))
 /** What goes in her prompt: that they pointed at a post, and that going to look is up to her. */
 export function lookNote(posts: LookPost[], personName: string): string {
   const who = personName || "they";
-  const list = posts.map((p, i) => `${i + 1}. [${p.id}] ${p.mine ? `${who}'s own post` : `${p.who}'s post`}, ${ago(p.at)} (${p.kind === "image" || p.photo ? "a photo" : "a text post"})`).join("\n");
+  const list = posts.map((p, i) => `${i + 1}. [${p.id}] ${p.mine ? `${who}'s own ${p.pro ? `pro modeling post (shoot for ${p.pro})` : "personal post"}` : `${p.who}'s post`}, ${ago(p.at)} (${p.kind === "image" || p.photo ? "a photo" : "a text post"})`).join("\n");
   return `${who.toUpperCase()} JUST POINTED YOU AT A PICAGRAM POST. You haven't looked at it yet. Whether you go and look is entirely YOUR choice: only if you actually feel like it right now, given your mood, what you're doing and how you feel about ${who}${posts.some(p => !p.mine) ? " (or about the woman who posted it)" : ""}. If you do, call look_at_pica_post with the post_id of the one they mean, then react to what you see in your own voice. If you don't want to (busy, not in the mood, not your thing), say so naturally; they can ask again later. Never go look when they haven't asked, and never say you looked without calling the tool. Posts you could look at (only these):\n${list}`;
 }
 
