@@ -211,12 +211,15 @@ export async function stoppedBy(userId: string, characterId: string): Promise<vo
   if (!c) return;
   const [u] = await sql()`select name from users where id = ${userId}`;
   const plain = ["knocked just now, no answer! No rush, catch you later 🙂",
-    "stopped by, nobody home. No worries, shout when you're free x",
+    "stopped by, nobody home. No worries, shout when you're free",
     "came by earlier! Guess you were out. Catch you when you're free."];
+  const close = await closeEnough(userId, c).catch(() => false);
   const raw = await writeText(await brainFor(userId), `You are ${c.name}. ${c.personality || ""}
-You live a few doors down from ${String(u?.name || "them")}. You knocked just now and nobody came to the door — but they weren't home to answer it (don't mention their car, and don't guess where they are). You're texting to say you called by: warm and completely understanding, no sulking, no pressure, no interrogating them about where they were. You do NOT know where they are and you never guess out loud. Write ONE short text in your own voice, under 140 characters, no quotes, no sign-off. Just the text.`,
+You live a few doors down from ${String(u?.name || "them")}. You knocked just now and nobody came to the door — but they weren't home to answer it (don't mention their car, and don't guess where they are). You're texting to say you called by: warm and completely understanding, no sulking, no pressure, no interrogating them about where they were. You do NOT know where they are and you never guess out loud. Write ONE short text in your own voice, under 140 characters, no quotes, ${close ? "Never end with a lone x. Now and then, if it fits you and how close you two are, you may end with xoxo or a heart or kiss emoji." : "No kisses and no x or xoxo; a small emoji is fine."} Just the text.`,
     "You called round and they weren't home to answer.", 70, { ms: 18_000 }).catch(() => "");
-  const line = scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 200) || plain[Math.floor(Math.random() * plain.length)];
+  let line = scrub(raw.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim()).slice(0, 200) || plain[Math.floor(Math.random() * plain.length)];
+  // Never a lone "x"; "xoxo" only when you're close.
+  line = line.replace(close ? /[\s,.!-]*\bx{1,3}\s*$/i : /[\s,.!-]*\b(?:x{1,3}|(?:xo)+x?)\s*$/i, "").trim() || line;
   await sql()`insert into velo_messages (user_id, role, content, character_id) values (${userId}, 'assistant', ${line}, ${characterId})`;
   await sendPush(userId, { title: c.name, body: line.slice(0, 170), url: `/?chat=${characterId}`, icon: c.portrait_url || "/icon-192.png", tag: `chat-${characterId}` }).catch(() => {});
 }
