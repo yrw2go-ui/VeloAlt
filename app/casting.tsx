@@ -275,7 +275,7 @@ export function CastingList({ onClose, onReach }: { onClose: () => void; onReach
   };
   const cancel = async (r: Row) => {
     const paidN = r.booked - r.unpaid;
-    const warn = r.booked === 0 ? "Nobody is booked, so nobody will be told." : `${r.booked} booked will be told (they don't have to answer).${paidN > 0 && r.fee > 0 ? ` ${paidN} already paid owe back half (${money(Math.floor(r.fee / 2))} each) — it comes back to your spending money.` : ""}`;
+    const warn = r.booked === 0 ? "Nobody is booked, so nobody will be told." : `${r.booked} booked will be told it was cancelled by a third party, not by you (they don't have to answer).${paidN > 0 && r.fee > 0 ? ` ${paidN} already paid owe back half (${money(Math.floor(r.fee / 2))} each) — it comes back to your spending money.` : ""}`;
     if (!(await confirmAsk(`Cancel the "${r.title}" shoot? ${warn} Are you sure?`, { yes: "Cancel shoot", danger: true }))) return;
     setBusy(r.id); setErr(""); setMsg("");
     try { const x = await api<{ told: number; refund: number }>("/api/pica", { action: "casting.cancel", id: r.id }); setMsg(`🚫 Cancelled "${r.title}"${x.refund ? ` — ${money(x.refund)} paid back to you` : ""}.`); await load(); }
