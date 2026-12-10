@@ -6,6 +6,7 @@ import { sql } from "./db";
 import { friendsOf } from "./friends";
 import type { Character } from "./characters";
 import { proTags } from "./shootBiz";
+import { scrub } from "./secrets";
 
 export { pointsAtPost } from "./picaLookWords";
 
@@ -32,7 +33,7 @@ const ago = (at: string) => { const h = Math.round((Date.now() - Date.parse(at))
 export function lookNote(posts: LookPost[], personName: string): string {
   const who = personName || "they";
   const list = posts.map((p, i) => `${i + 1}. [${p.id}] ${p.mine ? `${who}'s own ${p.pro ? `pro modeling post (shoot for ${p.pro})` : "personal post"}` : `${p.who}'s post`}, ${ago(p.at)} (${p.kind === "image" || p.photo ? "a photo" : "a text post"})`).join("\n");
-  return `${who.toUpperCase()} JUST POINTED YOU AT A PICAGRAM POST. You haven't looked at it yet. Whether you go and look is entirely YOUR choice: only if you actually feel like it right now, given your mood, what you're doing and how you feel about ${who}${posts.some(p => !p.mine) ? " (or about the woman who posted it)" : ""}. If you do, call look_at_pica_post with the post_id of the one they mean, then react to what you see in your own voice. If you don't want to (busy, not in the mood, not your thing), say so naturally; they can ask again later. Never go look when they haven't asked, and never say you looked without calling the tool. Posts you could look at (only these):\n${list}`;
+  return `${who.toUpperCase()} JUST POINTED YOU AT A PICAGRAM POST. You haven't looked at it yet. Whether you go and look is entirely YOUR choice: only if you actually feel like it right now, given your mood, what you're doing and how you feel about ${who}${posts.some(p => !p.mine) ? " (or about the woman who posted it)" : ""}. If you do, call look_at_pica_post with the post_id of the one they mean, then react to what you see in your own voice. If you like what you see you may also like it or comment on it (react_to_pica_post), but only if you want to. If you don't want to (busy, not in the mood, not your thing), say so naturally; they can ask again later. Never go look when they haven't asked, and never say you looked without calling the tool. Posts you could look at (only these):\n${list}`;
 }
 
 export const LOOK_TOOL = (name: string): Anthropic.Tool => ({
@@ -42,9 +43,35 @@ export const LOOK_TOOL = (name: string): Anthropic.Tool => ({
 });
 
 /** She goes and looks: what is on the post. Only posts from the list for this turn can be opened. */
-export function runLook(posts: LookPost[], input: unknown): { saw: string } | { error: string } {
+export function runLook(posts: LookPost[], input: unknown, looked: Set<string>): { saw: string } | { error: string } {
   const id = String((input as { post_id?: unknown })?.post_id || "");
   const p = posts.find(x => x.id === id);
   if (!p) return { error: "That isn't one of the posts they pointed you at. Ask them which one they mean." };
-  return { saw: `You open Picagram and look at ${p.mine ? "their" : `${p.who}'s`} post from ${ago(p.at)}. ${p.photo ? `The photo: ${p.photo.slice(0, 400)}. ` : ""}${p.caption ? `The caption: "${p.caption.slice(0, 400)}".` : "No caption."} Now react to it the way you honestly would, in your own voice (you haven't liked or commented on it; just tell them what you think).` };
+  looked.add(p.id);
+  return { saw: `You open Picagram and look at ${p.mine ? "their" : `${p.who}'s`} post from ${ago(p.at)}. ${p.photo ? `The photo: ${p.photo.slice(0, 400)}. ` : ""}${p.caption ? `The caption: "${p.caption.slice(0, 400)}".` : "No caption."} Now react to it the way you honestly would, in your own voice. If you want to, you can also like it and/or leave a comment on it with react_to_pica_post (both are optional, only if you actually feel like it), and tell them what you think.` };
+}
+
+export const REACT_TOOL = (): Anthropic.Tool => ({
+  name: "react_to_pica_post",
+  description: "After you have looked at a post (look_at_pica_post), like it and/or leave a comment on it, but only if you actually want to. Both are optional; do nothing here if you don't feel like it.",
+  input_schema: { type: "object", properties: { post_id: { type: "string" }, like: { type: "boolean", description: "Like the post" }, comment: { type: "string", description: "A short comment in your own voice (under 200 characters), if you want to leave one" } }, required: ["post_id"] },
+});
+
+/** She likes it and/or comments on it, as herself. Only a post she has just looked at this turn. */
+export async function runReact(userId: string, ch: Pick<Character, "id" | "name">, looked: Set<string>, input: unknown): Promise<{ done: string } | { error: string }> {
+  const i = (input || {}) as { post_id?: unknown; like?: unknown; comment?: unknown };
+  const id = String(i.post_id || "");
+  if (!looked.has(id)) return { error: "Look at that post first (look_at_pica_post)." };
+  const did: string[] = [];
+  if (i.like === true) {
+    await sql()`update pica_posts set liked_by = coalesce(liked_by, '{}') || ${[ch.name]}::text[], liker_secs = coalesce(liker_secs, '{}') || ${[0]}::int[]
+      where id = ${id} and user_id = ${userId} and not (${ch.name} = any(coalesce(liked_by, '{}')))`;
+    did.push("liked it");
+  }
+  const text = scrub(String(i.comment || "")).replace(/\s+/g, " ").trim().slice(0, 300);
+  if (text) {
+    const [dupe] = await sql()`select 1 from pica_comments where post_id = ${id} and author_id = ${ch.id} and created_at > now() - interval '10 minutes'`;
+    if (!dupe) { await sql()`insert into pica_comments (post_id, user_id, author_id, text) values (${id}, ${userId}, ${ch.id}, ${text})`; did.push("commented"); }
+  }
+  return { done: did.length ? `You ${did.join(" and ")}. Now say what you think, in your message.` : "You didn't like or comment; that's fine." };
 }

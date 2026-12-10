@@ -36,7 +36,7 @@ import { sceneClockNote } from "./sceneClock";
 import { inPersonFor, inPersonNote, homeNote, LIVE_IN_NOTE, HOME } from "./inPerson";
 import { NEIGHBOR_NOTE } from "./neighbor";
 import { inviteNote } from "./meetups";
-import { pointsAtPost, lookCandidates, lookNote, LOOK_TOOL, runLook, type LookPost } from "./picaLook";
+import { pointsAtPost, lookCandidates, lookNote, LOOK_TOOL, REACT_TOOL, runLook, runReact, type LookPost } from "./picaLook";
 import { myRefs, picaNote, picaHandleNote, awayFor, stayFor } from "./picagram";
 /** How many recent scenes (2 weeks) with her got pushed from their planned time. */
 async function pushedLately(userId: string, sceneId: string): Promise<number> {
@@ -434,7 +434,8 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
     ...MEMORY_TOOLS, ...REMINDER_TOOLS, ...(proTools?.tools || []),
     ...(search ? [{ type: "web_search_20260209" as const, name: "web_search" as const, max_uses: 5, user_location: { type: "approximate" as const, timezone: today.tz } }] : []),
   ];
-  if (tools && lookPosts.length) tools.push(LOOK_TOOL(name || "them"));
+  const looked = new Set<string>();
+  if (tools && lookPosts.length) tools.push(LOOK_TOOL(name || "them"), REACT_TOOL());
   let reply = "";
   // 😮 Her reaction to their last message. Taken off the front of the reply the moment it arrives,
   // because a reaction on its own IS an answer — otherwise an empty-looking reply gets asked again.
@@ -495,7 +496,8 @@ export async function askVelo(caller: Caller, opts: { sendPhoto?: boolean; asks?
         })()
         : name === "plan_hangout" && ch ? await runPlanTool(caller.userId, ch.id, input, today.date)
         : name === "text_them_later" && ch ? (promisedNow = true, await runPromiseTool(caller.userId, ch.id, input, today.tz))
-        : name === "look_at_pica_post" && lookPosts.length ? runLook(lookPosts, input)
+        : name === "look_at_pica_post" && lookPosts.length ? runLook(lookPosts, input, looked)
+        : name === "react_to_pica_post" && lookPosts.length && ch ? await runReact(caller.userId, ch, looked, input)
         : isMemoryTool(name) ? await runMemoryTool(caller, name, input, cid)
         : isReminderTool(name) && !ch ? await runReminderTool(caller, name, input, today.tz)
         : isProTool(name) && pro ? await runProTool(caller, name, input, drafts)
