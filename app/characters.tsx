@@ -758,6 +758,13 @@ function VoicePicker({ value, onChange, only }: { value: VoiceOption; onChange: 
   };
   useEffect(() => { if (open) { setList(null); search(q); } }, [open, provider]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { audio.current?.pause(); }, []);
+  const playCurrent = async () => {
+    if (playing === value.id) { audio.current?.pause(); setPlaying(""); return; }
+    let url = value.preview || list?.find(x => x.id === value.id)?.preview || "";
+    if (!url && !value.id.startsWith("fish:")) { try { url = (await api<{ preview: string }>("/api/voices", { provider: "preview", id: value.id })).preview; } catch { /* no demo */ } }
+    if (!url) { setErr("This voice has no demo clip."); return; }
+    setErr(""); play({ ...value, preview: url });
+  };
   const play = (v: VoiceOption) => {
     audio.current?.pause();
     if (playing === v.id) { setPlaying(""); return; }
@@ -771,6 +778,7 @@ function VoicePicker({ value, onChange, only }: { value: VoiceOption; onChange: 
         <div data-testid="voice-current" style={{ flex: 1, fontWeight: 600, padding: "10px 12px", borderRadius: 12, background: "var(--surface2)", border: "1px solid var(--border)" }}>
           {value.name} <span className="muted" style={{ fontWeight: 500 }}>· {value.kind}</span>
         </div>
+        <button type="button" className="ghost" onClick={playCurrent} aria-label={`Play ${value.name}`} style={{ padding: "4px 10px" }} data-testid="voice-current-play">{playing === value.id ? "⏸" : "▶"}</button>
         <button type="button" className="ghost" onClick={() => setOpen(o => !o)} data-testid="voice-change">{open ? "Done" : "Change"}</button>
       </div>
       {open && (
