@@ -21,6 +21,17 @@ export async function POST(req: NextRequest) {
   if (!(await isAdmin(c.userId))) return NextResponse.json({ error: "Only an admin can pick voices." }, { status: 403 });
   if (!allow(`voices:${c.userId}`, [{ ms: 60_000, max: 30 }])) return NextResponse.json({ error: "Too many searches — try again in a moment." }, { status: 429 });
   const body = await req.json().catch(() => ({}));
+  // ▶ The demo clip for one voice already chosen (so the current voice can be played too).
+  if (body?.provider === "preview") {
+    const id = String(body?.id || "");
+    const key = process.env.ELEVENLABS_API_KEY;
+    if (!key || !/^[A-Za-z0-9]{10,40}$/.test(id)) return NextResponse.json({ preview: "" });
+    try {
+      const r = await fetch(`${API()}/v1/voices/${id}`, { headers: { "xi-api-key": key } });
+      const u = r.ok ? String((await r.json())?.preview_url || "") : "";
+      return NextResponse.json({ preview: /^https:\/\//.test(u) ? u : "" });
+    } catch { return NextResponse.json({ preview: "" }); }
+  }
   const q = String(body?.q || "").replace(/[^\w\s'-]/g, " ").trim().slice(0, 60);
   if (body?.provider === "fish") {
     const key = (process.env.FISH_AUDIO_API_KEY || process.env.FISH_API_KEY);
