@@ -17,7 +17,7 @@ let listening = false;
 let held = false; // we have a spare history entry out there
 let skipPop = false; // the next popstate is one we caused ourselves
 
-function hold() {
+export function hold() {
   if (held || typeof window === "undefined") return;
   held = true;
   history.pushState({ velo: true }, "");

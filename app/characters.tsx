@@ -3,7 +3,7 @@
 // and the admin editor: personality, backstory, relation to the user, call voice, and a
 // portrait (Atlas Cloud Seedream). Every character follows Velo's safety rules.
 import { useEffect, useRef, useState } from "react";
-import { useBack } from "./lib/back";
+import { useBack, hold as holdBack } from "./lib/back";
 import { api, data, uploadCharacterPicture } from "./lib/api";
 import { confirmAsk } from "./lib/dialog";
 import { localConflict } from "./lib/local";
@@ -221,7 +221,13 @@ export function CharacterStrip({ characters, active, admin, openTick = 0, onPick
 export function CharacterEditor({ initial, draft, portraits, brains = [], brainModels = [], onClose, onSaved, onDeleted, onDuplicated, onSocial }: {
   initial: Character | null; draft?: Partial<Character> | null; portraits: boolean; brains?: string[]; brainModels?: { id: string; model: string }[]; onClose: () => void; onSaved: (c: Character) => void; onDeleted: (id: string) => void; onDuplicated?: (c: Character) => void; onSocial?: (accountId: string) => void;
 }) {
-  useBack(true, onClose); // the phone's back button closes her card
+  // ✋ Closing with changes that aren't saved yet asks first: "Close anyway" drops them, "Keep editing" stays.
+  const unsaved = useRef(false);
+  const tryClose = async () => {
+    if (unsaved.current && !(await confirmAsk("You have changes that aren't saved yet. Close anyway and lose them?", { yes: "Close anyway" }))) { holdBack(); return; }
+    onClose();
+  };
+  useBack(true, tryClose); // the phone's back button closes her card (the same way)
   const [c, setC] = useState<Character | null>(initial);
   // ✨ A "make one for me" draft fills everything in; nothing is saved until Save.
   const seed: Partial<Character> | null = initial || draft || null;
@@ -321,6 +327,7 @@ export function CharacterEditor({ initial, draft, portraits, brains = [], brainM
   const dirty = !c || gender !== (c.voice_kind === "male" ? "male" : "female") || name !== c.name || personality !== c.personality || backstory !== c.backstory || relation !== c.relation || appearance !== c.appearance || job !== (c.job || "") || wear !== (c.casual_wear || "") || hobbies !== (c.hobbies || "") || voice.id !== c.voice || JSON.stringify(traits) !== JSON.stringify(cleanTraits(c.traits && Object.keys(c.traits).length ? c.traits : DEFAULT_TRAITS)) || preset !== (c.preset || "") || zone !== (c.time_zone || "") || bday !== (c.birthday || "") || romantic !== !!c.romantic || (romantic ? arc : "") !== (c.romance_arc || "") || refIds.join() !== (c.reference_ids || []).join() || brain !== (c.brain || "")
     || attire !== (c.work_attire || "") || worksAt !== (c.works_at || "") || [...workDays].sort().join() !== [...(c.work_days || [])].sort().join() || workStart !== (c.work_start || "") || workEnd !== (c.work_end || "") || partTime !== !!c.part_time || school !== (c.school || "") || [...classDays].sort().join() !== [...(c.class_days || [])].sort().join() || classStart !== (c.class_start || "") || classEnd !== (c.class_end || "")
     || (romantic ? [gf ? "gf" : "", secret ? "secret" : ""].filter(Boolean).join("+") : "") !== (c.standing || "") || (romantic && polyOk) !== !!c.poly_ok || (romantic && sapphic) !== !!c.sapphic || (romantic && explicitOk) !== !!c.explicit_ok || bigFollowing !== !!c.big_following || liveIn !== !!c.live_in || neighbor !== !!c.neighbor || local !== !!c.local || livesIn.trim() !== (c.lives_in || "").trim() || attached !== (c.attached || "single") || partner !== (c.partner || "") || seesOthers !== !!c.sees_others || lesbian !== !!c.lesbian || lesbianWho !== (c.lesbian_personality || "") || speech.trim() !== (c.speech || "").trim() || speechOn !== (c.speech_on !== false);
+  unsaved.current = c ? dirty : dirty && !!name.trim();
 
   // A portrait in progress: check back every few seconds until it's ready.
   useEffect(() => {
@@ -452,10 +459,10 @@ export function CharacterEditor({ initial, draft, portraits, brains = [], brainM
   return (
     <div role="dialog" aria-modal="true" data-testid="character-editor" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 2500 }}>
       <div className="card" style={{ width: "100%", maxWidth: 560, maxHeight: "92dvh", overflowY: "auto", borderBottomLeftRadius: 0, borderBottomRightRadius: 0, display: "flex", flexDirection: "column", gap: 12 }}>
-        <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+        <div className="row" style={{ justifyContent: "space-between", gap: 8, position: "sticky", top: -16, zIndex: 5, background: "var(--surface)", margin: "-16px 0 0", padding: "16px 0 8px" }}>
           <div style={{ fontWeight: 800, fontSize: 18 }}>{c ? `Edit ${c.name}` : "New character"}</div>
           <button className="ghost" onClick={scan} disabled={!!scanning || !name.trim()} data-testid="character-scan" title={`Check where ${G.they} lives, ${G.their} job and the ticks against ${G.their} description — it never blocks saving`} style={{ padding: "4px 10px", fontSize: 12 }}>{scanning || "🛡️ Check"}</button>
-          <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
+          <button className="ghost" onClick={tryClose} aria-label="Close" data-testid="character-close" style={{ padding: "4px 10px" }}>✕</button>
         </div>
         {c && !handle && (
           <button type="button" data-testid="character-social" onClick={makeSocial} disabled={socialBusy}
