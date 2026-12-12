@@ -284,14 +284,14 @@ export function giftFace(t: { humor?: number; coldness?: number; flirty?: number
   const face = cold >= 7 ? "barely smiling — pleased, and not about to make a fuss of it"
     : humor >= 7 ? "mid-laugh, caught enjoying herself"
     : flirty >= 7 ? "a slow pleased smile, looking straight down the lens"
-    : lively >= 7 ? "beaming, caught mid-bounce"
+    : lively >= 7 ? "beaming, bright-eyed and plainly delighted"
     : moody >= 7 ? "a small, almost shy smile that doesn't quite reach the camera"
     : "a warm, genuine smile";
   const toward = closeness >= 70 ? "Looking right at the camera as though it's them."
     : closeness >= 45 ? "Half looking at the camera."
     : "Not quite looking at the camera — a little shy about it.";
   const more = big ? " Caught off guard by it — it's more than she expected." : "";
-  return `Her expression: ${face}. ${toward}${more}`;
+  return `Her expression: ${face}. ${toward}${more} She stays still, standing or sitting with both feet on the ground, never jumping, leaping or in mid-air.`;
 }
 
 /**
