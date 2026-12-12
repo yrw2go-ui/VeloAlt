@@ -642,7 +642,17 @@ If they ask for a nude or different version of someone from a previous pic (of_p
 
 /** ↻ A photo/video that didn't send, started again from the same prompt when they tap Try again
  *  (e.g. after the picture service's credits are topped up). Only their own, only a failed one. */
-export async function retryMedia(userId: string, id: string): Promise<Media | null> {
+/** ↻ Try again, step 1: the prompt that didn't go through, to read and change before it is sent. */
+export async function retryDraft(userId: string, id: string): Promise<string | null> {
+  const [r] = await sql()`select prompt from velo_media where id = ${id} and user_id = ${userId} and status = 'failed' and kind = 'image'`;
+  return r ? String(r.prompt || "") : null;
+}
+
+/** ↻ Try again, step 2. If you changed the prompt, the new words go to the picture service exactly as written; its reference pictures stay. */
+export async function retryMedia(userId: string, id: string, prompt?: string): Promise<Media | null> {
+  const text = typeof prompt === "string" ? scrub(prompt.replace(/\s+/g, " ").trim()).slice(0, 1500) : "";
+  if (typeof prompt === "string" && text.length < 10) return null;
+  if (text) await sql()`update velo_media set prompt = ${text} where id = ${id} and user_id = ${userId} and status = 'failed' and kind = 'image'`;
   const [r] = await sql()`update velo_media set status = 'working', retries = 0, retried = false, attempts = 0, job_id = null, claimed_at = null, created_at = now(), error = null, resend_at = null
     where id = ${id} and user_id = ${userId} and status = 'failed'
     returning id, kind, model, prompt, refs, description`;

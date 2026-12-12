@@ -167,10 +167,19 @@ function Failed({ m, onRetried }: { m: Media; onRetried?: (m: Media) => void }) 
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't stop it."); }
     setBusy(false);
   };
-  const retry = async () => {
+  // ✏️ ↻ Try again first shows the prompt (photos only), to send as it is or change; its reference pictures stay attached.
+  const [edit, setEdit] = useState<string | null>(null);
+  const send = async (prompt?: string) => {
     setBusy(true); setErr("");
-    try { const r = await data<{ media: Media }>("media.retry", { id: m.id }); onRetried?.(r.media); }
+    try { const r = await data<{ media: Media }>("media.retry", { id: m.id, ...(prompt !== undefined ? { prompt } : {}) }); setEdit(null); onRetried?.(r.media); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn't try again."); setBusy(false); }
+  };
+  const retry = async () => {
+    if (m.kind !== "image") return send();
+    setBusy(true); setErr("");
+    try { setEdit((await data<{ prompt: string }>("media.retry.draft", { id: m.id })).prompt); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't open it."); }
+    setBusy(false);
   };
   return (
     <div className="muted" data-testid="media-failed" onClick={e => e.stopPropagation()} style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -178,6 +187,16 @@ function Failed({ m, onRetried }: { m: Media; onRetried?: (m: Media) => void }) 
       {!stopped && <button type="button" className="ghost" onClick={stop} disabled={busy} aria-label="Stop trying to send it" title="Stop trying" data-testid="media-stop" style={{ padding: "2px 8px", fontSize: 13 }}>✕</button>}
       {onRetried && <button type="button" className="ghost" onClick={retry} disabled={busy} data-testid="media-retry" style={{ padding: "4px 10px", fontSize: 13 }}>{busy ? "Trying…" : "↻ Try again"}</button>}
       {err && <span style={{ color: "var(--bad)" }}>{err}</span>}
+      {edit !== null && (
+        <div style={{ flexBasis: "100%", display: "grid", gap: 6 }}>
+          <span style={{ fontSize: 12 }}>This is the prompt that didn&apos;t go through. Send it as it is, or change it — it goes to the picture service exactly as written, with the same reference pictures.</span>
+          <textarea value={edit} onChange={e => setEdit(e.target.value)} disabled={busy} rows={6} maxLength={1500} aria-label="The prompt" data-testid="media-retry-prompt" style={{ resize: "vertical", fontSize: 13, lineHeight: 1.45 }} />
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn" disabled={busy || edit.trim().length < 10} onClick={() => send(edit)} data-testid="media-retry-send" style={{ padding: "6px 14px", fontSize: 13 }}>{busy ? "Sending…" : "↻ Send it"}</button>
+            <button type="button" className="ghost" disabled={busy} onClick={() => setEdit(null)} style={{ padding: "6px 12px", fontSize: 13 }}>Cancel</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
