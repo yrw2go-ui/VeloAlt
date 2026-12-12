@@ -48,7 +48,7 @@ import { myRefs, myPhotoDraft, myPhotoMake } from "../../lib/picagram";
 import { BITS, merge, keepEdits } from "../../lib/wording";
 import { SECTIONS as TALK_SECTIONS, merge as talkMerge, keepEdits as talkKeep } from "../../lib/words";
 import { imageModels, DEFAULT_IMAGE_MODEL, type ImageModel } from "../../lib/imageModels";
-import { acceptMedia, cancelMedia, offerChoice, declineMedia, mediaNote, startMedia, checkMedia, retryMedia, sweepMedia, getMedia, listGallery, listMine, listAll, listGroupGallery, deleteMedia, VIDEO_MODELS, DEFAULT_VIDEO_MODEL, mediaReady, MediaError } from "../../lib/media";
+import { acceptMedia, cancelMedia, offerChoice, declineMedia, mediaNote, startMedia, checkMedia, retryMedia, retryDraft, sweepMedia, getMedia, listGallery, listMine, listAll, listGroupGallery, deleteMedia, VIDEO_MODELS, DEFAULT_VIDEO_MODEL, mediaReady, MediaError } from "../../lib/media";
 
 // 📦 Everything the app reads and changes, for the signed-in person only.
 // POST { action, ...args } → { ... }. Every query is scoped to their user_id.
@@ -964,8 +964,12 @@ export async function POST(req: NextRequest) {
         const m = needId() ? await cancelMedia(me, id) : null;
         return m ? NextResponse.json({ media: m }) : bad("That one can't be stopped.");
       }
+      case "media.retry.draft": {
+        const p = needId() ? await retryDraft(me, id) : null;
+        return p === null ? bad("That one can't be sent again.") : NextResponse.json({ prompt: p });
+      }
       case "media.retry": {
-        const m = needId() ? await retryMedia(me, id) : null;
+        const m = needId() ? await retryMedia(me, id, typeof b.prompt === "string" ? b.prompt : undefined) : null;
         return m ? NextResponse.json({ media: m }) : bad("That one can't be sent again.");
       }
       case "media.check": {
