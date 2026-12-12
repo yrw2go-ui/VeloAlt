@@ -31,6 +31,7 @@ export function RedoSheet({ mediaId, who, where = "/api/pica", onClose, onGoing 
           <div style={{ fontWeight: 800, fontSize: 17 }}>↻ Redo {what === "photo" ? "this photo" : `${who}'s ${what}`}</div>
           <button className="ghost" onClick={onClose} aria-label="Close" style={{ padding: "4px 10px" }}>✕</button>
         </div>
+        {what === "profile picture" && <div className="muted" style={{ fontSize: 12 }} data-testid="pica-redo-fresh">The old picture isn&apos;t used as a reference, so she can look different. Other pictures of hers you&apos;ve picked still are.</div>}
         <div className="muted" style={{ fontSize: 12 }}>This is the prompt that made it. Send it as it is for another go at the same picture, or change it to anything you like — it goes to the picture service exactly as written. The new one takes this one&apos;s place and this one is deleted for good.</div>
         <textarea value={loading ? "Reading the prompt…" : prompt} onChange={e => setPrompt(e.target.value)} disabled={loading || busy} rows={8} maxLength={1500}
           aria-label="The prompt" data-testid="pica-redo-prompt" style={{ resize: "vertical", fontSize: 13, lineHeight: 1.45 }} />

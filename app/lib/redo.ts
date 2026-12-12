@@ -55,7 +55,10 @@ export async function redoMake(userId: string, mediaId: string, prompt: string):
       and (a.avatar_media_id = ${mediaId} or exists(select 1 from pica_posts p where p.media_id = ${mediaId} and p.account_id = a.id))`;
     if (a) {
       const { refsOf } = await import("./picagram");
-      ctx = { characterId: null, who: String(a.name), appearance: String(a.look || ""), refs: (await refsOf(a)).filter(Boolean), romantic: adult, offer: false, other: null, pica: true, raw: true };
+      // Never the picture being replaced: redoing her very first picture (it was her only reference) starts fresh from her description, so she can look different.
+      const [own] = await sql()`select f.url from velo_media m join velo_files f on f.id = m.file_id where m.id = ${mediaId}`;
+      const refs = (await refsOf(a)).filter(x => !!x && x !== String(own?.url || ""));
+      ctx = { characterId: null, who: String(a.name), appearance: String(a.look || ""), refs, romantic: adult, offer: false, other: null, pica: true, raw: true };
     } else {
       // One of their own photos.
       const { myRefs } = await import("./picagram");
