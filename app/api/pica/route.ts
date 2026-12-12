@@ -15,7 +15,7 @@ import { walletFor } from "../../lib/giftsDb";
 import { dmPlans, addDmPlan, setDmPlan, PlanError } from "../../lib/picaPlans";
 import { shootState, startShoot, payShoot, endShoot } from "../../lib/picaShoot";
 import { dmThreads, dmUnread, dmOpen, dmOlder, dmSend, dmSendPhoto, dmPhotoMake, dmBrain, dmMyPhotoDraft, dmMyPhoto, dmSendMine, DmError, dmDelete, dmEdit } from "../../lib/picaDm";
-import { ensurePicaDays, picaFeed, picaComments, picaLike, picaSeen, picaComment, picaPost, picaLooked, picaFollow, picaProfile, picaSave, picaSetAvatar, picaRefs, picaSavedList, picaFollowing, picaBefriend, picaCounts, picaDeletePost, picaCreateAccount, picaPictureAbout, picaRedoDraft, picaRedo, picaWithMe, picaMe, picaMeBio, picaBio, picaPersona, picaLives, picaName, picaHandle, picaCaption, picaCharacters, picaHide, accountFor, picaNew, picaNewPost, picaFromPhoto, myPhotoDraft, newFaces, picaDeleteAccount, PicaLimit, picaCommentEdit } from "../../lib/picagram";
+import { ensurePicaDays, picaFeed, picaComments, picaLike, picaSeen, picaComment, picaPost, picaLooked, picaFollow, picaProfile, picaSave, picaSetAvatar, picaMakeAvatar, picaRefs, picaSavedList, picaFollowing, picaBefriend, picaCounts, picaDeletePost, picaCreateAccount, picaPictureAbout, picaRedoDraft, picaRedo, picaWithMe, picaMe, picaMeBio, picaBio, picaPersona, picaLives, picaName, picaHandle, picaCaption, picaCharacters, picaHide, accountFor, picaNew, picaNewPost, picaFromPhoto, myPhotoDraft, newFaces, picaDeleteAccount, PicaLimit, picaCommentEdit } from "../../lib/picagram";
 
 // 📸 Picagram. POST { action, ... }:
 //   feed { before? } → { posts }   (a few at a time; today's and missed days' posts are made as needed)
@@ -304,6 +304,12 @@ export async function POST(req: NextRequest) {
         const r = await picaRefs(me, id, (Array.isArray(b.mediaIds) ? b.mediaIds : []).map(String));
         if (r === "friend") return bad("She's one of your characters now — her pictures are on her character card.");
         return r ? NextResponse.json(r) : bad("Unknown account.");
+      }
+      case "avatar.make": {
+        if (!UUID.test(id)) return bad("Unknown account.");
+        if (!allow(`pica-avmake:${me}`, [{ ms: 60_000, max: 2 }, { ms: 86_400_000, max: 10 }])) return bad("Slow down a little — try again in a bit.", 429);
+        try { return (await picaMakeAvatar(me, id)) ? NextResponse.json({ ok: true }) : bad("Unknown account."); }
+        catch (e) { return bad(e instanceof Error ? e.message : "Couldn't make the picture."); }
       }
       case "avatar.set": {
         if (!UUID.test(id) || !UUID.test(String(b.mediaId || ""))) return bad("Unknown account.");

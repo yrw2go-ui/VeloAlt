@@ -1416,3 +1416,13 @@ export async function myPhotoMake(userId: string, description: string, placePhot
   return startMedia(userId, { kind: "image", with_me: true, they_asked: true, description: desc },
     { characterId: null, who: u.name, appearance: u.look, refs: await myRefs(userId), romantic: u.adult, offer: false, other: null, pica: true, raw: true, ...(placePhotoId ? { placePhotoId } : {}) });
 }
+
+/** ✨ A woman whose profile picture never came out (or was lost): make her a new one from her looks, and set it as her picture. */
+export async function picaMakeAvatar(userId: string, accountId: string): Promise<string | null> {
+  const [a] = await sql()`select * from pica_accounts where id = ${accountId} and user_id = ${userId} and character_id is null`;
+  if (!a) return null;
+  const media = await startMedia(userId, { kind: "image", with_me: false, they_asked: true, description: `${a.name} profile picture, head and shoulders, friendly natural smile, face clearly visible, soft natural light, simple background` },
+    { characterId: null, who: String(a.name), appearance: String(a.look || ""), refs: await refsOf(a), romantic: false, offer: false, other: null, pica: true });
+  await sql()`update pica_accounts set avatar_media_id = ${media.id} where id = ${accountId} and user_id = ${userId}`;
+  return media.id;
+}

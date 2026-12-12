@@ -703,8 +703,13 @@ function Profile({ id, onClose, onFollow, onChat, onMessage, onDeleted }: { id: 
               </button>
               <button className="ghost" onClick={() => pic.current?.click()} disabled={!!picBusy} data-testid="pica-avatar-change" style={{ display: "block", marginTop: 6, padding: "3px 8px", fontSize: 11 }}>{picBusy || "Change"}</button>
               <input ref={pic} type="file" accept="image/jpeg,image/png,image/webp" hidden data-testid="pica-avatar-file" onChange={e => uploadAvatar(e.target.files?.[0])} />
-              {data.account.avatar_media_id && (
+              {data.account.avatar_media_id && data.account.avatar && (
                 <button className="ghost" onClick={() => setRedo(data.account.avatar_media_id!)} data-testid="pica-redo-avatar" style={{ display: "block", marginTop: 4, padding: "3px 8px", fontSize: 11 }}>↻ Redo</button>
+              )}
+              {/* Her picture never came out (or was lost): there's nothing to redo, so make her a new one. */}
+              {!data.account.avatar && !data.account.character_id && (
+                <button className="ghost" disabled={!!redoing} data-testid="pica-make-avatar" style={{ display: "block", marginTop: 4, padding: "3px 8px", fontSize: 11 }}
+                  onClick={async () => { try { await api("/api/pica", { action: "avatar.make", id }); setRedoing("✨ Making her picture — about a minute."); setTimeout(() => { setRedoing(""); reload(); }, 60_000); } catch (e) { setRedoing(e instanceof Error ? e.message : "Couldn't make it."); setTimeout(() => setRedoing(""), 6000); } }}>✨ Make picture</button>
               )}
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
